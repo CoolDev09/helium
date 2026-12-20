@@ -1,0 +1,406 @@
+--- a/chrome/browser/ui/omnibox/omnibox_edit_model.cc
++++ b/chrome/browser/ui/omnibox/omnibox_edit_model.cc
+@@ -21,6 +21,7 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/metrics/user_metrics.h"
++#include "base/strings/escape.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+@@ -153,6 +154,60 @@ using omnibox::mojom::NavigationPredictor;
+ 
+ namespace {
+ 
++// Only redirect ordinary text searches. In particular, IsSearchType() also
++// includes clipboard images and searches explicitly sent to another engine.
++bool ApplySearchShortcut(OmniboxEditModel::SearchShortcut shortcut,
++                         const TemplateURLService* service,
++                         AutocompleteMatch& match) {
++  using Type = omnibox::AutocompleteMatchType;
++  switch (match.type) {
++    case Type::kSearchWhatYouTyped:
++    case Type::kSearchHistory:
++    case Type::kSearchSuggest:
++    case Type::kSearchSuggestEntity:
++    case Type::kSearchSuggestTail:
++    case Type::kSearchSuggestPersonalized:
++    case Type::kCalculator:
++      break;
++    default:
++      return false;
++  }
++
++  if (match.from_keyword || match.IsContextualSearchSuggestion() ||
++      match.IsSearchAimSuggestion() || !service ||
++      !service->CanDefaultSearchProviderBeModifiedByUser()) {
++    return false;
++  }
++  const TemplateURL* provider = service->GetDefaultSearchProvider();
++  if (!provider || provider->keyword() != match.keyword) {
++    return false;
++  }
++
++  // Use the selected suggestion's actual terms, not its display label or the
++  // original prefix typed before selecting it.
++  const auto& terms = match.search_terms_args
++                          ? match.search_terms_args->search_terms
++                          : match.fill_into_edit;
++  if (base::TrimWhitespace(terms, base::TRIM_ALL).empty()) {
++    return false;
++  }
++
++  // Keep the explicit Google search endpoint intact during Helium's domain
++  // substitution pass over Chromium source files.
++  constexpr char kGoogleSearch[] = "https://www.google" ".com/search?q=";
++  const char* endpoint = shortcut == OmniboxEditModel::SearchShortcut::kGoogle
++                             ? kGoogleSearch
++                             : "https://www.perplexity.ai/search?q=";
++  const std::string query =
++      base::EscapeQueryParamValue(base::UTF16ToUTF8(terms), /*use_plus=*/false);
++  match.destination_url = GURL(base::StrCat({endpoint, query}));
++  match.stripped_destination_url = GURL();
++  // Never forward the original provider's request data to a different host.
++  match.post_content.reset();
++  match.extra_headers.clear();
++  return true;
++}
++
+ // The possible histogram values emitted when escape is pressed.
+ // These values are persisted to logs. Entries should not be renumbered and
+ // numeric values should never be reused.
+@@ -952,7 +1007,8 @@ void OmniboxEditModel::OpenSelection(
+     base::TimeTicks timestamp,
+     ui::mojom::WindowOpenDisposition disposition,
+     bool via_keyboard,
+-    const searchbox::AutocompleteSnapshot* snapshot) {
++    const searchbox::AutocompleteSnapshot* snapshot,
++    SearchShortcut shortcut) {
+   controller_->StopAutocomplete(/*clear_result=*/false);
+ 
+   base::UmaHistogramMicrosecondsTimes("Omnibox.InputToOpenSelection",
+@@ -1001,7 +1057,7 @@ void OmniboxEditModel::OpenSelection(
+   const AutocompleteResult& result =
+       snapshot ? snapshot->result : autocomplete_controller()->result();
+   if (selection.line >= result.size()) {
+-    AcceptInput(disposition, timestamp);
++    AcceptInput(disposition, timestamp, shortcut);
+     return;
+   }
+ 
+@@ -1059,14 +1115,15 @@ void OmniboxEditModel::OpenSelection(
+         input, match,
+         autocomplete_controller()->autocomplete_provider_client());
+     OpenMatch(selection, match, disposition, alternate_nav_url,
+-              std::u16string(), timestamp, snapshot);
++              std::u16string(), timestamp, snapshot, shortcut);
+   }
+ }
+ 
+ void OmniboxEditModel::OpenCurrentSelection(
+     base::TimeTicks timestamp,
+     ui::mojom::WindowOpenDisposition disposition,
+-    bool via_keyboard) {
++    bool via_keyboard,
++    SearchShortcut shortcut) {
+   if (popup_view_ && popup_view_->IsSelectionPopupControlled()) {
+     // The webui popup handles its own selection state. Opening there might
+     // result in a call back to the native code to open a specified selection
+@@ -1076,7 +1133,8 @@ void OmniboxEditModel::OpenCurrentSelection(
+     return;
+   }
+ 
+-  OpenSelection(popup_selection_, timestamp, disposition, via_keyboard);
++  OpenSelection(popup_selection_, timestamp, disposition, via_keyboard,
++                /*snapshot=*/nullptr, shortcut);
+ }
+ 
+ void OmniboxEditModel::MaybeAcceptTrailingBang() {
+@@ -2524,8 +2582,10 @@ void OmniboxEditModel::StepPopupSelection(
+                      NavigationPredictor::kUpOrDownArrowButton);
+ }
+ 
+-void OmniboxEditModel::AcceptInput(ui::mojom::WindowOpenDisposition disposition,
+-                                   base::TimeTicks match_selection_timestamp) {
++void OmniboxEditModel::AcceptInput(
++    ui::mojom::WindowOpenDisposition disposition,
++    base::TimeTicks match_selection_timestamp,
++    SearchShortcut shortcut) {
+   TRACE_EVENT("omnibox", "OmniboxEditModel::AcceptInput");
+   // Get the URL and transition type for the selected entry.
+   GURL alternate_nav_url;
+@@ -2583,7 +2643,7 @@ void OmniboxEditModel::AcceptInput(ui::mojom::WindowOpenDisposition disposition,
+   if (popup_view_) {
+     OpenMatch(OmniboxPopupSelection(OmniboxPopupSelection::kNoMatch), match,
+               disposition, alternate_nav_url, std::u16string(),
+-              match_selection_timestamp);
++              match_selection_timestamp, /*snapshot=*/nullptr, shortcut);
+   }
+ }
+ 
+@@ -2647,7 +2707,8 @@ void OmniboxEditModel::OpenMatch(
+     const GURL& alternate_nav_url,
+     const std::u16string& pasted_text,
+     base::TimeTicks match_selection_timestamp,
+-    const searchbox::AutocompleteSnapshot* snapshot) {
++    const searchbox::AutocompleteSnapshot* snapshot,
++    SearchShortcut shortcut) {
+   // When `ShowConfirmationDialogIfDefaultSearchExtensionControlled` is called
+   // for the first time and that the Dialog is shown, it early returns and
+   // asynchronously waits until the Dialog is resolved. Once the Dialog is
+@@ -2721,9 +2782,17 @@ void OmniboxEditModel::OpenMatch(
+   const base::TimeTicks& now(base::TimeTicks::Now());
+   base::TimeDelta elapsed_time_since_user_first_modified_omnibox(
+       now - metrics_tracker_.time_user_first_modified_omnibox());
+-  autocomplete_controller()
+-      ->UpdateMatchDestinationURLWithAdditionalSearchboxStats(
+-          elapsed_time_since_user_first_modified_omnibox, &match);
++  if (shortcut != SearchShortcut::kNone && !action && !is_keyword_selected() &&
++      selection.state == OmniboxPopupSelection::LineState::kNormal &&
++      ApplySearchShortcut(
++          shortcut, controller_->client()->GetTemplateURLService(), match)) {
++    disposition = ui::mojom::WindowOpenDisposition::kCurrentTab;
++  } else {
++    // Rebuilding the URL from the default template would undo the shortcut.
++    autocomplete_controller()
++        ->UpdateMatchDestinationURLWithAdditionalSearchboxStats(
++            elapsed_time_since_user_first_modified_omnibox, &match);
++  }
+ 
+   GURL destination_url = action ? action->getUrl() : match.destination_url;
+ 
+--- a/chrome/browser/ui/omnibox/omnibox_edit_model.h
++++ b/chrome/browser/ui/omnibox/omnibox_edit_model.h
+@@ -308,6 +308,10 @@ class OmniboxEditModel {
+   // Opens the Lens search UI using a synthetic autocomplete match.
+   void OpenLensSearch();
+ 
++  // Only the desktop address bar sets this for Enter and Shift+Enter. Keep the
++  // original disposition for matches that turn out to be navigations.
++  enum class SearchShortcut { kNone, kPerplexity, kGoogle };
++
+   // Opens given selection. Most kinds of selection invoke an action or
+   // otherwise call `OpenMatch`, but some may `AcceptInput` which is not
+   // guaranteed to open a match or commit the omnibox.
+@@ -322,15 +326,18 @@ class OmniboxEditModel {
+                      ui::mojom::WindowOpenDisposition disposition =
+                          ui::mojom::WindowOpenDisposition::kCurrentTab,
+                      bool via_keyboard = false,
+-                     const searchbox::AutocompleteSnapshot* snapshot = nullptr);
++                     const searchbox::AutocompleteSnapshot* snapshot = nullptr,
++                     SearchShortcut shortcut = SearchShortcut::kNone);
+   void OpenSelection(OmniboxPopupSelection selection, bool via_keyboard);
+ 
+   // A simplified version of `OpenSelection()` that opens the model's current
+   // selection.
+-  void OpenCurrentSelection(base::TimeTicks timestamp = base::TimeTicks(),
+-                            ui::mojom::WindowOpenDisposition disposition =
+-                                ui::mojom::WindowOpenDisposition::kCurrentTab,
+-                            bool via_keyboard = false);
++  void OpenCurrentSelection(
++      base::TimeTicks timestamp = base::TimeTicks(),
++      ui::mojom::WindowOpenDisposition disposition =
++          ui::mojom::WindowOpenDisposition::kCurrentTab,
++      bool via_keyboard = false,
++      SearchShortcut shortcut = SearchShortcut::kNone);
+ 
+   OmniboxFocusState focus_state() const { return focus_state_; }
+   bool has_focus() const { return focus_state_ != OMNIBOX_FOCUS_NONE; }
+@@ -682,7 +689,8 @@ class OmniboxEditModel {
+   // supplied disposition.  This may close the popup.
+   void AcceptInput(
+       ui::mojom::WindowOpenDisposition disposition,
+-      base::TimeTicks match_selection_timestamp = base::TimeTicks());
++      base::TimeTicks match_selection_timestamp = base::TimeTicks(),
++      SearchShortcut shortcut = SearchShortcut::kNone);
+ 
+   // Asks the browser to load |match| or execute one of its actions
+   // according to |selection|.
+@@ -708,7 +716,8 @@ class OmniboxEditModel {
+                  const GURL& alternate_nav_url,
+                  const std::u16string& pasted_text,
+                  base::TimeTicks match_selection_timestamp = base::TimeTicks(),
+-                 const searchbox::AutocompleteSnapshot* snapshot = nullptr);
++                 const searchbox::AutocompleteSnapshot* snapshot = nullptr,
++                 SearchShortcut shortcut = SearchShortcut::kNone);
+ 
+   void OnDefaultSearchExtensionDialogDone(
+       OmniboxPopupSelection selection,
+--- a/chrome/browser/ui/omnibox/omnibox_edit_model_unittest.cc
++++ b/chrome/browser/ui/omnibox/omnibox_edit_model_unittest.cc
+@@ -43,6 +43,7 @@
+ #include "components/omnibox/browser/autocomplete_enums.h"
+ #include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/omnibox/browser/fake_autocomplete_controller.h"
++#include "components/omnibox/browser/history_url_provider.h"
+ #include "components/omnibox/browser/omnibox_event_global_tracker.h"
+ #include "components/omnibox/browser/omnibox_log.h"
+ #include "components/omnibox/browser/omnibox_prefs.h"
+@@ -57,6 +58,7 @@
+ #include "components/omnibox/common/omnibox_feature_configs.h"
+ #include "components/omnibox/common/omnibox_features.h"
+ #include "components/omnibox/common/omnibox_focus_state.h"
++#include "components/search_engines/template_url_service.h"
+ #include "components/sessions/core/session_id.h"
+ #include "components/sync_preferences/testing_pref_service_syncable.h"
+ #include "components/url_formatter/url_fixer.h"
+@@ -1767,6 +1769,126 @@ TEST_F(OmniboxEditModelPopupTest, OpenActionSelectionLogsOmniboxEvent) {
+ }
+ #endif
+ 
++TEST_F(OmniboxEditModelPopupTest, SearchShortcutUsesSelectedTerms) {
++  view_->SetUserText(u"C");
++  model()->StartAutocomplete(false);
++  controller()->autocomplete_controller()->Stop(
++      AutocompleteStopReason::kInteraction);
++  const auto* engine =
++      client()->GetTemplateURLService()->GetDefaultSearchProvider();
++  ASSERT_TRUE(engine);
++  AutocompleteMatch match(
++      controller()->autocomplete_controller()->search_provider(), 1000, false,
++      omnibox::AutocompleteMatchType::kSearchSuggest);
++  match.keyword = engine->keyword();
++  match.transition = ui::PAGE_TRANSITION_GENERATED;
++  match.destination_url = GURL("https://example.org/search?q=C");
++  match.allowed_to_be_default_match = true;
++  match.fill_into_edit = u"C++";
++  match.search_terms_args =
++      std::make_unique<TemplateURLRef::SearchTermsArgs>(u"C++ & #café");
++  match.post_content = std::make_unique<TemplateURLRef::PostContent>(
++      "text/plain", "provider data");
++  match.extra_headers["X-Provider"] = "private";
++  auto& result = AutocompleteControllerPublishedResult();
++  result.Reset();
++  result.AppendMatches({match});
++  model()->OnPopupResultChanged();
++  ASSERT_EQ(Selection(0), model()->GetPopupSelection());
++
++  const GURL expected(
++      "https://www.perplexity.ai/search?q=C%2B%2B%20%26%20%23caf%C3%A9");
++  EXPECT_CALL(*client(), OnAutocompleteAccept(
++                             expected, nullptr,
++                             ui::mojom::WindowOpenDisposition::kCurrentTab, _,
++                             _, _, _, _, _, _, _))
++      .WillOnce(testing::WithArg<9>([&](const AutocompleteMatch& opened) {
++        EXPECT_EQ(expected, opened.destination_url);
++        EXPECT_TRUE(opened.extra_headers.empty());
++      }));
++  model()->OpenCurrentSelection(base::TimeTicks::Now(),
++                                ui::mojom::WindowOpenDisposition::kCurrentTab,
++                                /*via_keyboard=*/true,
++                                OmniboxEditModel::SearchShortcut::kPerplexity);
++}
++
++TEST_F(OmniboxEditModelPopupTest, SearchShortcutWithoutPopup) {
++  using Disposition = ui::mojom::WindowOpenDisposition;
++  controller()->popup_state_manager()->SetPopupState(OmniboxPopupState::kNone);
++  model()->OnSetFocus(false);
++  view_->SetUserText(u"a+b & c");
++  const auto* engine =
++      client()->GetTemplateURLService()->GetDefaultSearchProvider();
++  ASSERT_TRUE(engine);
++  AutocompleteMatch match(
++      controller()->autocomplete_controller()->search_provider(), 1000, false,
++      omnibox::AutocompleteMatchType::kSearchWhatYouTyped);
++  match.keyword = engine->keyword();
++  match.transition = ui::PAGE_TRANSITION_GENERATED;
++  match.destination_url = GURL("https://example.org/search?q=a");
++  match.fill_into_edit = u"a+b & c";
++  model()->SetCurrentMatchForTest(match);
++
++  const GURL expected("https://www.google" ".com/search?q=a%2Bb%20%26%20c");
++  EXPECT_CALL(*client(), OnAutocompleteAccept(
++                             expected, nullptr, Disposition::kCurrentTab, _,
++                             _, _, _, _, _, _, _));
++  model()->OpenSelection(Selection(Selection::kNoMatch), base::TimeTicks::Now(),
++                         Disposition::kNewWindow, /*via_keyboard=*/true,
++                         /*snapshot=*/nullptr,
++                         OmniboxEditModel::SearchShortcut::kGoogle);
++}
++
++TEST_F(OmniboxEditModelPopupTest, SearchShortcutPreservesNavigation) {
++  using Disposition = ui::mojom::WindowOpenDisposition;
++  controller()->popup_state_manager()->SetPopupState(OmniboxPopupState::kNone);
++  model()->OnSetFocus(false);
++  view_->SetUserText(u"example.org");
++  AutocompleteMatch match(
++      controller()->autocomplete_controller()->history_url_provider(), 1000,
++      false, omnibox::AutocompleteMatchType::kUrlWhatYouTyped);
++  match.destination_url = GURL("https://example.org/");
++  match.fill_into_edit = u"example.org";
++  model()->SetCurrentMatchForTest(match);
++  EXPECT_CALL(*client(), OnAutocompleteAccept(
++                             match.destination_url, _, Disposition::kNewWindow,
++                             _, _, _, _, _, _, _, _));
++  model()->OpenSelection(Selection(Selection::kNoMatch), base::TimeTicks::Now(),
++                         Disposition::kNewWindow, /*via_keyboard=*/true,
++                         /*snapshot=*/nullptr,
++                         OmniboxEditModel::SearchShortcut::kGoogle);
++}
++
++TEST_F(OmniboxEditModelPopupTest, SearchShortcutPreservesKeywordSearch) {
++  using Disposition = ui::mojom::WindowOpenDisposition;
++  model()->OnSetFocus(false);
++  view_->SetUserText(u"!w helium");
++  model()->StartAutocomplete(false);
++  controller()->autocomplete_controller()->Stop(
++      AutocompleteStopReason::kInteraction);
++  AutocompleteMatch match(
++      controller()->autocomplete_controller()->search_provider(), 1000, false,
++      omnibox::AutocompleteMatchType::kSearchSuggest);
++  const auto* engine =
++      client()->GetTemplateURLService()->GetDefaultSearchProvider();
++  ASSERT_TRUE(engine);
++  match.keyword = engine->keyword();
++  match.transition = ui::PAGE_TRANSITION_KEYWORD;
++  match.from_keyword = true;
++  match.fill_into_edit = u"!w helium";
++  match.destination_url = GURL("https://example.org/wiki/helium");
++  AutocompleteControllerPublishedResult().Reset();
++  AutocompleteControllerPublishedResult().AppendMatches({match});
++  model()->OnPopupResultChanged();
++  EXPECT_CALL(*client(), OnAutocompleteAccept(
++                             match.destination_url, _, Disposition::kCurrentTab,
++                             _, _, _, _, _, _, _, _));
++  model()->OpenSelection(Selection(0), base::TimeTicks::Now(),
++                         Disposition::kCurrentTab, /*via_keyboard=*/true,
++                         /*snapshot=*/nullptr,
++                         OmniboxEditModel::SearchShortcut::kPerplexity);
++}
++
+ // Ctrl+Enter on a popup line, as the WebUI omnibox sends it, opens the
+ // generated .com URL. As with Ctrl+Enter in the Views omnibox, the log should
+ // hold only that URL, not the popup's matches.
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -2262,12 +2262,17 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
+       ui::mojom::WindowOpenDisposition disposition =
+           searchbox::ComputeOpenDispositionFromModifiersAndLogToUma(
+               shift, control, alt, command);
++      using SearchShortcut = OmniboxEditModel::SearchShortcut;
++      SearchShortcut shortcut = SearchShortcut::kNone;
++      if (!control && !alt && !command) {
++        shortcut =
++            shift ? SearchShortcut::kGoogle : SearchShortcut::kPerplexity;
++      }
+       if (controller()->IsPopupOpen() && !control) {
+         // Normal case of pressing <return> when the popup is open.
+         controller()->edit_model()->MaybeAcceptTrailingBang();
+-        controller()->edit_model()->OpenCurrentSelection(event.time_stamp(),
+-                                                         disposition,
+-                                                         /*via_keyboard=*/true);
++        controller()->edit_model()->OpenCurrentSelection(
++            event.time_stamp(), disposition, /*via_keyboard=*/true, shortcut);
+       } else {
+         // There are two cases handled here.
+         // 1. The popup is closed and the AIM page action icon has "fake" focus
+@@ -2286,7 +2291,8 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
+                 : OmniboxPopupSelection::LineState::kNormal;
+         controller()->edit_model()->OpenSelection(
+             OmniboxPopupSelection(OmniboxPopupSelection::kNoMatch, line_state),
+-            event.time_stamp(), disposition, /*via_keyboard=*/true);
++            event.time_stamp(), disposition, /*via_keyboard=*/true,
++            /*snapshot=*/nullptr, shortcut);
+       }
+       return true;
+     }

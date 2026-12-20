@@ -10,7 +10,42 @@
     </a>
 </div>
 
-## Downloads
+## Address bar search shortcuts
+
+This fork opens ordinary desktop address bar searches in the current tab.
+
+| Key | Destination |
+| --- | --- |
+| Enter | Perplexity |
+| Shift+Enter | Google |
+
+URLs, bookmarks, explicit site searches and Helium `!bangs` keep their usual behavior.
+The shortcuts leave managed and extension-controlled default search providers alone.
+They apply when you press the keys, so the configured search engine still controls
+suggestions while you type and searches opened with a mouse.
+
+### Build this fork on Windows
+
+The official downloads below do not include this change. Follow the
+[Windows setup instructions](https://github.com/imputnet/helium-windows/tree/a2c0cdd211aee6263fe5c26de1af7702d48d2a2a#setting-up)
+first. From a clean `helium-windows` checkout, use PowerShell to select the
+matching Windows packaging revision and this fork's shared browser code.
+
+```powershell
+git switch --detach a2c0cdd211aee6263fe5c26de1af7702d48d2a2a
+git submodule update --init --recursive
+git -C helium-chromium fetch https://github.com/CoolDev09/helium.git perplexity-search
+git -C helium-chromium switch --detach FETCH_HEAD
+python build.py
+if ($LASTEXITCODE -eq 0) { python package.py }
+```
+
+The packages appear under `build`. To check the shortcuts in the new browser,
+type `C++ & café` and try each key combination. Both should keep the full query
+in one tab. Entering `https://example.org/` should still open the website.
+The Chromium unit test filter is `OmniboxEditModelPopupTest.SearchShortcut*`.
+
+## Upstream downloads
 > [!NOTE]
 > Helium is in beta, so unexpected issues may occur.
 > Please report them if they haven't already been reported.

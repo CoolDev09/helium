@@ -169,6 +169,7 @@ helium/core/add-default-browser-reject-button.patch
 helium/core/proxy-extension-downloads.patch
 helium/core/reenable-update-checks.patch
 helium/core/add-native-bangs.patch
+helium/core/search/enter-search-shortcuts.patch
 helium/core/disable-bookmarks-bar.patch
 helium/core/reenable-spellcheck-downloads.patch
 helium/core/enable-tab-hover-cards.patch
