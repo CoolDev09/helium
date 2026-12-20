@@ -1,0 +1,315 @@
+# Copyright 2026 Helium fork contributors.
+# Distributed under the terms of the GPL-3.0 license.
+name: Helium Windows x64
+on:
+  push:
+    branches: [perplexity-search]
+    paths: [.github/workflows/windows-x64.yml, windows-build.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helium-windows-x64
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONUNBUFFERED: '1'
+
+# No signing, releases, billing credentials or paid runner labels.
+jobs:
+  part01:
+    if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/perplexity-search'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: &outputs
+      resume: ${{ steps.compile.outputs.resume }}
+      root: ${{ steps.paths.outputs.root }}
+    steps: &build
+      - name: Select build and checkpoint volumes
+        id: paths
+        shell: pwsh
+        env:
+          PREVIOUS_ROOT: ${{ join(needs.*.outputs.root, '') }}
+          JOB_ID: ${{ github.job }}
+        run: |
+          $number = [int]$env:JOB_ID.Substring(4)
+          $volumes = @(Get-PSDrive -PSProvider FileSystem |
+            Where-Object { $_.Name -in @('C','D') } | Sort-Object Free -Descending)
+          $volumes | Select-Object Name, @{Name='FreeGiB';Expression={[math]::Floor($_.Free/1GB)}}
+          # Siso needs the same absolute path across jobs.
+          $root = if ($number -eq 1) { Join-Path $volumes[0].Root 'he' } else { $env:PREVIOUS_ROOT }
+          if ($root -notin @('C:\he','D:\he') -or (Test-Path -LiteralPath $root)) {
+            throw "Cannot reserve build directory ($root)"
+          }
+          $primary = $volumes | Where-Object { $_.Name -eq $root.Substring(0,1) }
+          if ($primary.Free -lt 22GB) { throw 'Insufficient space for the Chromium sources.' }
+          $other = $volumes | Where-Object Name -ne $primary.Name | Select-Object -First 1
+          $drive = if ($other.Free -ge 18GB) { $other.Root } else { $primary.Root }
+          $transfer = Join-Path $drive 'he-transfer'
+          New-Item -Path $transfer -ItemType Directory -ErrorAction Stop | Out-Null
+          "root=$root" >> $env:GITHUB_OUTPUT
+          "transfer=$transfer" >> $env:GITHUB_OUTPUT
+          "read=checkpoint-$(1 - ($number % 2))" >> $env:GITHUB_OUTPUT
+          "write=checkpoint-$($number % 2)" >> $env:GITHUB_OUTPUT
+          "HE_ROOT=$root" >> $env:GITHUB_ENV
+          "HE_TRANSFER=$transfer" >> $env:GITHUB_ENV
+          "HE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - name: Check out matching Windows packaging
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: imputnet/helium-windows
+          ref: a2c0cdd211aee6263fe5c26de1af7702d48d2a2a
+          persist-credentials: false
+          path: win
+      - name: Use this fork commit as helium-chromium
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: win/helium-chromium
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+
+      - name: Prepare Visual Studio, SDK and build directory
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -prerelease -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+          if (-not $vs -or [version]$vs -lt [version]'18.0') { throw 'Visual Studio 2026 C++ tools required.' }
+          Write-Host "Visual Studio $vs"
+          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.28000.0\um\Windows.h"
+          if (!(Test-Path -LiteralPath $sdk)) {
+            $setup = Join-Path $env:RUNNER_TEMP 'winsdksetup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?linkid=2370315' -OutFile $setup
+            $sig = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
+              throw 'Invalid Microsoft Windows SDK signature.'
+            }
+            $p = Start-Process -FilePath $setup -ArgumentList '/quiet','/norestart','/features','+' -Wait -PassThru -WindowStyle Hidden
+            if ($p.ExitCode -notin @(0,3010) -or !(Test-Path -LiteralPath $sdk)) { throw "SDK setup failed ($($p.ExitCode))." }
+          }
+          python -m pip install --disable-pip-version-check requests Pillow
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependency setup failed.' }
+          Copy-Item -LiteralPath .\win -Destination $env:HE_ROOT -Recurse
+          Set-Location -LiteralPath $env:HE_ROOT
+          # Keep release optimization and omit debug symbols on the small runner.
+          $flags = '.\helium-chromium\flags.gn'
+          $gn = (Get-Content -LiteralPath $flags -Raw) -replace '(?m)^symbol_level=1\r?$', 'symbol_level=0'
+          Set-Content -LiteralPath $flags -Value $gn -Encoding utf8NoBOM
+          New-Item -ItemType Directory -Path build | Out-Null
+          compact.exe /C /I /Q build
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot enable NTFS compression for build files.' }
+          Get-PSDrive -PSProvider FileSystem
+
+      - name: Download the preceding checkpoint from this run
+        if: github.job != 'part01'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.paths.outputs.read }}
+          path: ${{ steps.paths.outputs.transfer }}
+          digest-mismatch: error
+      - name: Restore build tree and modification times
+        if: github.job != 'part01'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:HE_TRANSFER 'tree.zip'
+          Set-Location -LiteralPath $env:HE_ROOT
+          7z x $archive '-obuild' -y -bso0
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath 'build\src\out\Default\build.ninja')) {
+            throw 'Invalid checkpoint. Refusing to restart from scratch.'
+          }
+          Remove-Item -LiteralPath $archive
+
+      - name: Compile Helium for Windows x64
+        id: compile
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          # Upstream allows 5.5 hours. Reserve another 30 minutes for transfers.
+          $start = [long]$env:HE_START - 1800
+          $PSNativeCommandUseErrorActionPreference = $false
+          python build.py --ci $start -j 3
+          $result = $LASTEXITCODE
+          if ($result -notin @(0,42)) { throw "Compilation failed ($result)." }
+          if (!(Test-Path -LiteralPath 'build\src\out\Default\build.ninja')) { throw 'Missing Ninja build graph.' }
+          "resume=$(if ($result -eq 42) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          Get-PSDrive -PSProvider FileSystem
+          exit 0
+
+      - name: Save incremental compiler state
+        if: steps.compile.outputs.resume == 'true'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath (Join-Path $env:HE_ROOT 'build')
+          $archive = Join-Path $env:HE_TRANSFER 'tree.zip'
+          7z a -tzip -mx=1 -mtc=on -mmt=4 -bso0 $archive src
+          if ($LASTEXITCODE -ne 0) { throw 'Checkpoint creation failed.' }
+          Get-Item -LiteralPath $archive | Select-Object Name,Length
+      - name: Keep two alternating checkpoints for retries
+        if: steps.compile.outputs.resume == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.paths.outputs.write }}
+          path: ${{ steps.paths.outputs.transfer }}/tree.zip
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Build unsigned portable ZIP and Windows installer
+        if: steps.compile.outputs.resume == 'false'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          python package.py
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
+          $zip = Get-Item -Path 'build\helium_*_x64-windows.zip' -ErrorAction Stop
+          $installer = Get-Item -Path 'build\helium_*_x64-installer.exe' -ErrorAction Stop
+          7z t $zip.FullName -bso0
+          if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP failed verification.' }
+          $dest = Join-Path $env:GITHUB_WORKSPACE 'unsigned'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          foreach ($file in @($zip, $installer)) {
+            Copy-Item -LiteralPath $file.FullName -Destination $dest
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            "$hash  $($file.Name)" >> "$dest\SHA256SUMS.txt"
+          }
+          "Source commit $env:GITHUB_SHA. Unofficial unsigned x64 build." > "$dest\BUILD.txt"
+      - name: Upload browser for download
+        if: steps.compile.outputs.resume == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Helium-Windows-x64-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  part02:
+    needs: part01
+    if: needs.part01.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part03:
+    needs: part02
+    if: needs.part02.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part04:
+    needs: part03
+    if: needs.part03.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part05:
+    needs: part04
+    if: needs.part04.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part06:
+    needs: part05
+    if: needs.part05.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part07:
+    needs: part06
+    if: needs.part06.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part08:
+    needs: part07
+    if: needs.part07.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part09:
+    needs: part08
+    if: needs.part08.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part10:
+    needs: part09
+    if: needs.part09.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part11:
+    needs: part10
+    if: needs.part10.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part12:
+    needs: part11
+    if: needs.part11.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part13:
+    needs: part12
+    if: needs.part12.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part14:
+    needs: part13
+    if: needs.part13.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  part15:
+    needs: part14
+    if: needs.part14.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    outputs: *outputs
+    steps: *build
+
+  exhausted:
+    needs: part15
+    if: needs.part15.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Helium exceeded 15 stages. No complete browser was produced."
+          exit 1
