@@ -40,18 +40,34 @@ void AddDefaultThemeColors(ui::ColorMixer& mixer,
       ui::AlphaBlend(kColorToolbarButtonIcon, toolbar_separator_bg, 0x3A);
   mixer[kColorInfoBarBackground] = {kColorToolbar};
 
-  // Let frame materials show through the location bar and its matching tabs.
-  const SkAlpha location_bar_alpha =
+  // Keep the active tab distinct even when the address bar has no fill.
+  const SkAlpha tab_alpha =
       ShouldApplyHighContrastColors(key) ? SK_AlphaOPAQUE : 0xCC;
-  mixer[kColorLocationBarBackground] = ui::SetAlpha(
+  mixer[kColorTabBackgroundActiveFrameActive] = ui::SetAlpha(
       dark_mode ? ui::ColorTransform(kColorOmniboxResultsBackground)
                 : ui::ColorTransform(ui::kColorSysOmniboxContainer),
-      location_bar_alpha);
+      tab_alpha);
+  if (ShouldApplyHighContrastColors(key)) {
+    mixer[kColorLocationBarBackground] = {kColorTabBackgroundActiveFrameActive};
+  } else {
+    // Match the toolbar on hover too. Editing and pending input use the
+    // omnibox popup colors and focus treatment in LocationBarView.
+    mixer[kColorLocationBarBackground] = {kColorToolbar};
+    mixer[kColorLocationBarBackgroundHovered] = {kColorToolbar};
+    if (dark_mode && key.user_color_source ==
+                         ui::ColorProviderKey::UserColorSource::kBaseline) {
+      mixer[ui::kColorFrameActive] = {SkColorSetRGB(0x19, 0x1A, 0x1A)};
+      mixer[kColorToolbar] = {SkColorSetRGB(0x20, 0x21, 0x21)};
+      mixer[kColorToolbarContentAreaSeparator] = {
+          SkColorSetRGB(0x3C, 0x3E, 0x3E)};
+      mixer[kColorTabBackgroundActiveFrameActive] = {
+          SkColorSetRGB(0x39, 0x3B, 0x3B)};
+    }
+  }
 
   // Tabs.
-  mixer[kColorTabBackgroundActiveFrameActive] = {kColorLocationBarBackground};
   mixer[kColorTabBackgroundActiveFrameInactive] = {
-      kColorLocationBarBackground};
+      kColorTabBackgroundActiveFrameActive};
   mixer[kColorTabBackgroundInactiveFrameActive] = ui::SetAlpha(
       kColorTabBackgroundActiveFrameActive, SK_AlphaTRANSPARENT);
   mixer[kColorTabBackgroundInactiveFrameInactive] = ui::SetAlpha(
@@ -64,7 +80,7 @@ void AddDefaultThemeColors(ui::ColorMixer& mixer,
                                kColorTabBackgroundSelectedFrameInactive,
                                kColorTabBackgroundSelectedHoverFrameActive,
                                kColorTabBackgroundSelectedHoverFrameInactive}) {
-    mixer[id] = {kColorLocationBarBackground};
+    mixer[id] = {kColorTabBackgroundActiveFrameActive};
   }
   mixer[kColorTabForegroundInactiveFrameActive] = {
       ui::kColorSysOnSurfaceSecondary};

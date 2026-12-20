@@ -143,7 +143,22 @@
    gfx::Rect bounds_without_endcaps(GetLocalBounds());
    bounds_without_endcaps.Inset(gfx::Insets::VH(0, border_radius));
    return bounds_without_endcaps;
-@@ -1562,9 +1587,8 @@ void LocationBarView::RefreshBackground(
+@@ -1553,6 +1578,14 @@ void LocationBarView::RefreshBackground(
+     border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
+   }
+ 
++  // Let the toolbar itself show through, including native frame materials.
++  // Keep a solid surface for edits, popups and high-contrast themes.
++  if (!is_popup_mode_ && !is_caret_visible && !input_in_progress &&
++      !high_contrast &&
++      background_color_ == color_provider->GetColor(kColorToolbar)) {
++    background_color_ = SK_ColorTRANSPARENT;
++  }
++
+   if (is_popup_mode_) {
+     SetBackground(views::CreateSolidBackground(background_color_));
+   } else {
+@@ -1562,9 +1595,8 @@ void LocationBarView::RefreshBackground(
          /*antialias=*/true, /*should_border_scale=*/true));
    }
  

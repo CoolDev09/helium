@@ -1,0 +1,209 @@
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -6836,7 +6836,7 @@
+   // Support for chrome:// scheme if appropriate.
+   if ((extension->is_extension() || extension->is_platform_app()) &&
+       Manifest::IsComponentLocation(extension->location())
+-      && !Manifest::IsUBlockComponent(extension->id())) {
++      && !Manifest::IsUserFacingComponent(extension->id())) {
+     // Components of chrome that are implemented as extensions or platform apps
+     // are allowed to use chrome://resources/ and chrome://theme/ URLs.
+     allowed_webui_hosts.emplace_back(content::kChromeUIResourcesHost);
+--- a/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
++++ b/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
+@@ -54,6 +54,7 @@ bool IsComponentExtensionAllowlisted(const std::string& extension_id) {
+       extension_misc::kPdfExtensionId,
+       helium::kUBlockOriginComponentId,
+       helium::kExtstoreFixupsExtensionId,
++      helium::kAskChatGPTId,
+ #if BUILDFLAG(IS_CHROMEOS)
+       extension_misc::kAssessmentAssistantExtensionId,
+       extension_misc::kAccessibilityCommonExtensionId,
+@@ -117,6 +118,7 @@ bool IsComponentExtensionAllowlisted(int manifest_resource_id) {
+     case IDR_WEBSTORE_MANIFEST:
+     case IDR_UBLOCK_MANIFEST_JSON:
+     case IDR_EXTSTORE_FIXUPS_MANIFEST_JSON:
++    case IDR_HELIUM_ASSISTANT_MANIFEST_JSON:
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+     // Separate ChromeOS list, as it is quite large.
+--- a/chrome/browser/extensions/component_loader.cc
++++ b/chrome/browser/extensions/component_loader.cc
+@@ -809,6 +809,12 @@ void ComponentLoader::AddDefaultComponentExtensionsWithBackgroundPages(
+   }
+ 
+   if (!skip_session_components) {
++#if !BUILDFLAG(IS_ANDROID)
++    if (profile_->IsRegularProfile()) {
++      Add(IDR_HELIUM_ASSISTANT_MANIFEST_JSON,
++          base::FilePath(FILE_PATH_LITERAL("helium_assistant")));
++    }
++#endif
+ #if BUILDFLAG(IS_CHROMEOS)
+     Add(IDR_ECHO_MANIFEST,
+         base::FilePath(FILE_PATH_LITERAL("/usr/share/chromeos-assets/echo")));
+--- a/chrome/browser/extensions/extension_util.cc
++++ b/chrome/browser/extensions/extension_util.cc
+@@ -166,7 +166,7 @@ void SetIsIncognitoEnabledImpl(const ExtensionId& extension_id,
+     // TODO(treib,kalman): Should this be Manifest::IsComponentLocation(..)?
+     // (which also checks for kExternalComponent).
+     if (extension->location() == mojom::ManifestLocation::kComponent
+-        && !Manifest::IsUBlockComponent(extension->id())) {
++        && !Manifest::IsUserFacingComponent(extension->id())) {
+       // This shouldn't be called for component extensions unless it is called
+       // by sync, for syncable component extensions.
+       // See http://crbug.com/40716400 and associated CLs for the sordid
+--- a/chrome/browser/extensions/standard_management_policy_provider.cc
++++ b/chrome/browser/extensions/standard_management_policy_provider.cc
+@@ -40,11 +40,11 @@ bool AdminPolicyIsModifiable(ExtensionManagement* settings,
+                              const Extension* source_extension,
+                              const Extension* extension,
+                              std::u16string* error) {
+-  bool is_u0 = Manifest::IsUBlockComponent(extension->id());
+-
+-  if (source_extension && Manifest::IsUBlockComponent(source_extension->id())) {
+-    return is_u0;
+-  } else if (source_extension == nullptr && is_u0) {
++  if (source_extension &&
++      Manifest::IsUserFacingComponent(source_extension->id())) {
++    return source_extension->id() == extension->id();
++  }
++  if (!source_extension && Manifest::IsUserFacingComponent(extension->id())) {
+     return true;
+   }
+ 
+--- a/chrome/browser/resources/component_extension_resources.grd
++++ b/chrome/browser/resources/component_extension_resources.grd
+@@ -12,6 +12,16 @@
+   </outputs>
+   <release seq="1">
+     <includes>
++      <include name="IDR_HELIUM_ASSISTANT_MANIFEST_JSON" file="helium_assistant/manifest.json" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_HOME_HTML" file="helium_assistant/home.html" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_PANEL_HTML" file="helium_assistant/panel.html" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_CORE_JS" file="helium_assistant/core.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_UI_CSS" file="helium_assistant/ui.css" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_WORKER_JS" file="helium_assistant/worker.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_UI_JS" file="helium_assistant/ui.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_PANEL_JS" file="helium_assistant/panel.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_HOME_JS" file="helium_assistant/home.js" type="BINDATA" />
++
+       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_JS" file="network_speech_synthesis/tts_extension.js" type="BINDATA" />
+ 
+       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_MV3_AUDIO_HTML" file="network_speech_synthesis/mv3/audio.html" type="BINDATA" />
+--- a/chrome/browser/ui/views/apps/app_info_dialog/app_info_summary_panel.cc
++++ b/chrome/browser/ui/views/apps/app_info_dialog/app_info_summary_panel.cc
+@@ -172,7 +172,7 @@ void AppInfoSummaryPanel::AddDetailsControl(views::View* vertical_stack) {
+ 
+   // Component apps have no details.
+   if (Manifest::IsComponentLocation(app_->location())
+-      && !Manifest::IsUBlockComponent(app_->id())) {
++      && !Manifest::IsUserFacingComponent(app_->id())) {
+     return;
+   }
+ 
+--- a/chrome/common/extensions/chrome_extensions_client.cc
++++ b/chrome/common/extensions/chrome_extensions_client.cc
+@@ -246,7 +246,7 @@ void ChromeExtensionsClient::AddOriginAccessPermissions(
+   // or blocking access to the webstore so they get the highest priority
+   // allowlist entry.
+   if (extensions::Manifest::IsComponentLocation(extension.location())
+-      && !extensions::Manifest::IsUBlockComponent(extension.id())
++      && !extensions::Manifest::IsUserFacingComponent(extension.id())
+       && is_extension_active) {
+     std::vector<const char*> hosts = {chrome::kChromeUIThemeHost};
+     // chrome://webui-test only exists in browser tests, and is only granted
+--- a/extensions/browser/extension_prefs.cc
++++ b/extensions/browser/extension_prefs.cc
+@@ -1186,7 +1186,7 @@ void ExtensionPrefs::ClearInapplicableDisableReasonsForComponentExtension(
+   const DisableReasonSet kAllowDisableReasons = {
+       disable_reason::DISABLE_RELOAD,
+       disable_reason::DISABLE_UNSUPPORTED_REQUIREMENT,
+-      Manifest::IsUBlockComponent(component_extension_id)
++      Manifest::IsUserFacingComponent(component_extension_id)
+         ? disable_reason::DISABLE_USER_ACTION
+         : disable_reason::DISABLE_RELOAD,
+       disable_reason::DISABLE_CORRUPTED, disable_reason::DISABLE_REINSTALL};
+@@ -2311,7 +2311,8 @@ void ExtensionPrefs::RegisterProfilePrefs(
+     user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterDictionaryPref(pref_names::kExtensions);
+   registry->RegisterListPref(pref_names::kPinnedExtensions,
+-                             base::ListValue().Append(helium::kUBlockOriginComponentId),
++                             base::ListValue().Append(helium::kUBlockOriginComponentId)
++                                 .Append(helium::kAskChatGPTId),
+                              user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterListPref(pref_names::kDeletedComponentExtensions);
+   registry->RegisterDictionaryPref(kExtensionsBlocklistUpdate);
+--- a/extensions/browser/extension_util.cc
++++ b/extensions/browser/extension_util.cc
+@@ -121,7 +121,7 @@ bool IsIncognitoEnabledImpl(const Extension* extension,
+     // If this is an existing component extension we always allow it to
+     // work in incognito mode.
+     if (Manifest::IsComponentLocation(extension->location())
+-        && !Manifest::IsUBlockComponent(extension->id())) {
++        && !Manifest::IsUserFacingComponent(extension->id())) {
+       return true;
+     }
+     if (extension->is_login_screen_extension()) {
+--- a/extensions/common/features/simple_feature.cc
++++ b/extensions/common/features/simple_feature.cc
+@@ -786,6 +786,7 @@ Feature::Availability SimpleFeature::GetManifestAvailability(
+   // NOTE: Deliberately does not match EXTERNAL_COMPONENT.
+   if (component_extensions_auto_granted() &&
+       !Manifest::IsUblockComponentHashed(hashed_id) &&
++      hashed_id.value() != helium::kAskChatGPTIdHashed &&
+       location == ManifestLocation::kComponent) {
+     return CreateAvailability(AvailabilityResult::kIsAvailable);
+   }
+--- a/extensions/common/manifest.h
++++ b/extensions/common/manifest.h
+@@ -95,6 +95,11 @@ class Manifest final {
+     return extension_id == helium::kUBlockOriginComponentId;
+   }
+ 
++  // User-facing components should obey normal site and scripting restrictions.
++  static bool IsUserFacingComponent(std::string_view id) {
++    return IsUBlockComponent(id) || id == helium::kAskChatGPTId;
++  }
++
+   static inline bool IsUblockComponentHashed(const HashedExtensionId& id) {
+     return id.value() == helium::kUblockOriginComponentIdHashed;
+   }
+--- a/extensions/common/permissions/permissions_data.cc
++++ b/extensions/common/permissions/permissions_data.cc
+@@ -117,7 +117,7 @@ bool PermissionsData::CanExecuteScriptEverywhere(
+     const ExtensionId& extension_id,
+     mojom::ManifestLocation location) {
+   if (location == mojom::ManifestLocation::kComponent
+-      && !Manifest::IsUBlockComponent(extension_id))
++      && !Manifest::IsUserFacingComponent(extension_id))
+     return true;
+ 
+   const ExtensionsClient::ScriptingAllowlist& allowlist =
+@@ -516,7 +516,7 @@ bool PermissionsData::CanCaptureVisiblePage(
+     // than nothing (and policy hosts can set their x-frame options
+     // accordingly).
+     if ((location_ != mojom::ManifestLocation::kComponent
+-          || Manifest::IsUBlockComponent(extension_id_)) &&
++          || Manifest::IsUserFacingComponent(extension_id_)) &&
+         IsPolicyBlockedHostUnsafe(origin_url)) {
+       if (error)
+         *error = extension_misc::kPolicyBlockedScripting;
+@@ -668,7 +668,7 @@ bool PermissionsData::IsUrlBlockedByUser(const GURL& document_url) const {
+ 
+   if (!context_id_ ||
+       (location_ == mojom::ManifestLocation::kComponent &&
+-       !Manifest::IsUBlockComponent(extension_id_)) ||
++       !Manifest::IsUserFacingComponent(extension_id_)) ||
+       Manifest::IsPolicyLocation(location_)) {
+     return false;
+   }
+@@ -694,7 +694,7 @@ PermissionsData::PageAccess PermissionsData::CanRunOnPage(
+     std::string* error) const {
+   runtime_lock_.AssertAcquired();
+   if ((location_ != mojom::ManifestLocation::kComponent
+-          || Manifest::IsUBlockComponent(extension_id_)) &&
++          || Manifest::IsUserFacingComponent(extension_id_)) &&
+       IsPolicyBlockedHostUnsafe(document_url)) {
+     if (error)
+       *error = extension_misc::kPolicyBlockedScripting;

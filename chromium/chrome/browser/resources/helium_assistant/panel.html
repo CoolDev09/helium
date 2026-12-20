@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ask ChatGPT</title>
+  <link rel="stylesheet" href="ui.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body class="panel">
+  <header>
+    <button id="mode" title="Choose how to answer"><i data-icon="chat"></i><span>ChatGPT</span><i data-icon="down"></i></button>
+    <button class="icon" id="reset" title="Clear conversation" aria-label="Clear conversation"><i data-icon="compose"></i></button>
+    <button class="icon" id="settings" title="Settings" aria-label="Settings"><i data-icon="sliders"></i></button>
+  </header>
+  <main>
+    <section id="empty">
+      <span class="orbit" aria-hidden="true"></span>
+      <h1 id="heading">Ask about this page</h1>
+      <p id="intro">Choose a tool to preview the text, or select an area of the screen.</p>
+      <div id="tasks"></div>
+      <button id="capture" class="scan"><i data-icon="scan"></i>Select screen area <kbd>Alt Shift S</kbd></button>
+    </section>
+    <section id="messages" role="log" aria-label="Conversation" aria-live="polite"></section>
+  </main>
+  <section id="dock">
+    <div role="status" id="status"></div>
+    <div id="attachment" hidden>
+      <div class="row"><strong id="sourceLabel"></strong><button class="icon" id="detach" title="Remove attachment" aria-label="Remove attachment"><i data-icon="x"></i></button></div>
+      <textarea id="excerpt" aria-label="Review or edit the excerpt" rows="5"></textarea>
+      <img id="preview" alt="Image to share" hidden>
+    </div>
+    <form class="composer" id="ask">
+      <textarea id="question" rows="2" placeholder="Ask ChatGPT anything" aria-label="Question for ChatGPT"></textarea>
+      <div class="row">
+        <button class="icon" id="attachPage" type="button" title="Attach selected text or page" aria-label="Attach selected text or page"><i data-icon="page"></i></button>
+        <button class="icon" id="region" type="button" title="Select screen area" aria-label="Select screen area"><i data-icon="scan"></i></button>
+        <button class="icon" id="upload" type="button" title="Choose, paste or drop an image" aria-label="Choose an image"><i data-icon="image"></i></button>
+        <input type="file" id="file" hidden accept="image/png,image/jpeg,image/webp">
+        <button class="primary" id="submit"><span>Ask ChatGPT</span><i data-icon="arrow"></i></button>
+      </div>
+    </form>
+    <button class="quiet" id="copyQuestion" hidden>Copy question</button>
+    <p id="notice"></p>
+  </section>
+  <dialog id="options" aria-labelledby="optionsTitle">
+    <div class="row"><h2 id="optionsTitle">Answers</h2><button class="close icon" aria-label="Close"><i data-icon="x"></i></button></div>
+    <label>Open replies in<select id="reply"><option value="web">ChatGPT beside this tab</option><option value="inline">This panel · OpenAI API</option></select></label>
+    <p id="webInfo">Uses your ChatGPT sign-in. Typed questions open as URLs. Attachments use the clipboard so they stay out of the URL.</p>
+    <section id="credentials" hidden>
+      <p>Inline replies use GPT-5 mini. OpenAI API usage is billed separately from ChatGPT. Your key stays in this panel’s memory until you close it.</p>
+      <label>OpenAI API key<input id="key" type="password" spellcheck="false" autocomplete="off" placeholder="sk-…"></label>
+    </section>
+    <p id="settingsError" role="alert"></p>
+    <div class="row"><button class="quiet" id="forget" hidden>Forget key</button><button id="apply" class="primary">Apply</button></div>
+  </dialog>
+</body>
+</html>

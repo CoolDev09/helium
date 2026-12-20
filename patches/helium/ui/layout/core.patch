@@ -65,7 +65,7 @@
                               base::Time());
 +
 +  registry->RegisterIntegerPref(prefs::kHeliumLayout,
-+                                std::to_underlying(HeliumLayoutType::kClassic));
++                                std::to_underlying(HeliumLayoutType::kCompact));
 +  registry->RegisterBooleanPref(prefs::kHeliumVerticalRightAligned, false);
  }
  

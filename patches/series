@@ -263,6 +263,7 @@ helium/core/crash-reporting-prefs.patch
 helium/core/remove-unused-paks.patch
 helium/core/remove-unused-webui-configs.patch
 helium/core/remove-unused-ai-resources.patch
+helium/core/ask-chatgpt.patch
 helium/core/disable-webui-omnibox.patch
 helium/core/remove-unused-ntp-resources.patch
 helium/core/remove-google-account-webui.patch

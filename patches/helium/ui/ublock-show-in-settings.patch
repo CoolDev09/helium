@@ -24,7 +24,7 @@
      return false;
    }
  
-+  if (Manifest::IsUBlockComponent(extension_id)) {
++  if (Manifest::IsUserFacingComponent(extension_id)) {
 +    return true;
 +  }
 +
@@ -60,7 +60,7 @@
  bool ShouldExposeViaManagementAPI(const Extension& extension) {
 -  return !Manifest::IsComponentLocation(extension.location());
 +  return !Manifest::IsComponentLocation(extension.location())
-+          || Manifest::IsUBlockComponent(extension.id());
++          || Manifest::IsUserFacingComponent(extension.id());
  }
  
  // Utility function to make the code below less ifdef-y.
@@ -71,7 +71,7 @@
 -  if (!target_extension || !ShouldExposeViaManagementAPI(*target_extension)) {
 +  if (!target_extension
 +      || !ShouldExposeViaManagementAPI(*target_extension)
-+      || Manifest::IsUBlockComponent(target_extension->id())) {
++      || Manifest::IsUserFacingComponent(target_extension->id())) {
      return RespondNow(Error(keys::kNoExtensionError, target_extension_id_));
    }
  
@@ -104,7 +104,7 @@
    // Location text.
    int location_text = -1;
 -  if (info.location == developer::Location::kUnknown) {
-+  if (Manifest::IsUBlockComponent(extension.id())) {
++  if (Manifest::IsUserFacingComponent(extension.id())) {
 +    location_text = IDS_EXTENSIONS_INSTALL_LOCATION_HELIUM;
 +    info.location = developer::Location::kHeliumComponent;
 +  } else if (info.location == developer::Location::kUnknown) {

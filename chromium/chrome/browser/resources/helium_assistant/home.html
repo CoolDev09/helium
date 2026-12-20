@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>New Tab</title>
+  <link rel="stylesheet" href="ui.css">
+  <script type="module" src="home.js"></script>
+</head>
+<body class="home" data-background="plain">
+  <svg id="landscape" viewBox="0 0 1440 340" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <header>
+    <div class="brand"><span class="orbit" aria-hidden="true"></span>Helium</div>
+    <button id="side" class="assistant-link" title="Ask ChatGPT (Alt + Shift + A)"><i data-icon="chat"></i>Assistant</button>
+  </header>
+  <main>
+    <h1>Where to next?</h1>
+    <form id="search" class="composer">
+      <input id="query" aria-label="Search Perplexity or enter a URL" placeholder="Search Perplexity or enter a URL" spellcheck="false" autocomplete="off">
+      <div class="row">
+        <button type="button" class="engine" id="perplexity" title="Search with Perplexity (Enter)"><i data-icon="search"></i>Perplexity</button>
+        <button type="button" id="google" class="hint" title="Search with Google"><kbd>Shift</kbd><kbd>↵</kbd> Google</button>
+        <button class="send" title="Search or navigate" aria-label="Search or navigate"><i data-icon="arrow"></i></button>
+      </div>
+    </form>
+    <div class="tools" aria-label="ChatGPT tools" role="group">
+      <button data-task="write"><i data-icon="write"></i>Write</button>
+      <button data-task="study"><i data-icon="book"></i>Study</button>
+      <button data-task="research"><i data-icon="globe"></i>Research</button>
+      <button data-task="image"><i data-icon="scan"></i>Analyze image</button>
+    </div>
+    <div id="shortcuts"></div>
+    <div id="status" role="status"></div>
+  </main>
+  <footer>
+    <button id="add" class="quiet"><i data-icon="plus"></i>Add shortcut</button>
+    <button id="style" class="quiet"><i data-icon="sliders"></i>Customize</button>
+  </footer>
+  <dialog id="options" aria-labelledby="optionsTitle">
+    <div class="row"><h2 id="optionsTitle">Appearance</h2><button class="close icon" aria-label="Close"><i data-icon="x"></i></button></div>
+    <label>Theme<select id="theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>Background<select id="background"><option value="dawn">Dawn</option><option value="tide">Tide</option><option value="plain">Plain</option></select></label>
+    <label class="row"><input id="showTools" type="checkbox"> Show ChatGPT tools</label>
+    <label class="row"><input id="showLinks" type="checkbox"> Show saved shortcuts</label>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="saveLink">
+      <div class="row"><h2 id="editorTitle">Add shortcut</h2><button class="close icon" type="button" aria-label="Close"><i data-icon="x"></i></button></div>
+      <label>Name<input id="name" maxlength="24" required autocomplete="off"></label>
+      <label>Website<input id="address" placeholder="example.com" required autocomplete="off"></label>
+      <div class="row"><button type="button" class="quiet" id="remove">Delete</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
