@@ -191,7 +191,7 @@
  
    const bool skip_redundant_updates = base::FeatureList::IsEnabled(
        omnibox::kOmniboxSkipRedundantLocationBarUpdates);
-@@ -2349,6 +2364,8 @@ const LocationBarModel* LocationBarView:
+@@ -2357,6 +2372,8 @@ const LocationBarModel* LocationBarView:
  }
  
  void LocationBarView::OnOmniboxFocused() {
@@ -200,7 +200,7 @@
    if (views::FocusRing::Get(this)) {
      views::FocusRing::Get(this)->Refresh();
    }
-@@ -2384,6 +2401,8 @@ void LocationBarView::OpenOmniboxPopup(b
+@@ -2392,6 +2409,8 @@ void LocationBarView::OpenOmniboxPopup(b
  }
  
  void LocationBarView::OnOmniboxBlurred() {
