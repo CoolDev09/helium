@@ -87,7 +87,7 @@ def save(target):
 
 def restore(target):
     count = 0
-    directories = []
+    directories = {}
     links = []
     if target == 'src/out':
         os.makedirs(local('src'), exist_ok=True)
@@ -104,7 +104,7 @@ def restore(target):
             stamp = int(Decimal(entry.pax_headers.get('mtime', str(entry.mtime))) * NS)
             if entry.isdir():
                 os.mkdir(path)
-                directories.append((path, stamp))
+                directories[path] = stamp
             elif entry.issym():
                 links.append((name, link_target(name, entry.linkname),
                               entry.pax_headers.get('HELIUM.directory') == '1'))
@@ -119,14 +119,13 @@ def restore(target):
     # Drain any final record padding before the parent closes the pipe.
     while sys.stdin.buffer.read(BUFFER):
         pass
-    # Never extract files through links. Create links only after the regular
-    # tree is complete, and reject any link nested under another link.
+    # Require a parent created by this extraction. Windows realpath can expand
+    # the runner's short temp path, so compare names from the same archive.
     for name, destination, is_dir in links:
-        parent = os.path.dirname(name)
-        if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(os.path.abspath(parent)):
+        if local(os.path.dirname(name)) not in directories:
             raise ValueError(f'Unexpected link parent: {name}')
         os.symlink(destination.replace('/', os.sep), local(name), target_is_directory=is_dir)
-    for path, stamp in reversed(directories):
+    for path, stamp in reversed(directories.items()):
         os.utime(path, ns=(stamp, stamp))
     return count
 
