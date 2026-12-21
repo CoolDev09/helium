@@ -1,0 +1,41 @@
+name: Diagnose Windows archive
+on:
+  push:
+    branches: [perplexity-search]
+    paths: [.github/workflows/checkpoint-diagnostics.yml]
+permissions:
+  actions: read
+jobs:
+  archive-diagnostic:
+    if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarize the failed checkpoint from the preceding Windows build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/156108334431/logs" > "$RUNNER_TEMP/windows.log"
+          python - "$RUNNER_TEMP/windows.log" <<'PY'
+          import collections, re, sys
+          archive = collections.deque(maxlen=24)
+          progress = collections.deque(maxlen=3)
+          recording = False
+          with open(sys.argv[1], encoding="utf-8-sig", errors="replace") as stream:
+              for raw in stream:
+                  line = re.sub(r'^.*?Z ', '', raw.strip(), count=1)
+                  line = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', line)
+                  if re.match(r'^[CD]\s+[\d,.]+\s*',line):
+                      print('Volume',line[:140])
+                  if re.search(r'\[\d+/\d+\]',line):
+                      progress.append(line[:120])
+                  if '7z a -tzip' in line:
+                      recording = True
+                  if recording and 'Post job cleanup' in line:
+                      break
+                  if recording and line and not line.startswith(('##','[command]','env:','shell:','Run ')):
+                      archive.append(line[:230])
+          for line in (*progress,*archive):
+              print('Build:', line)
+          PY
