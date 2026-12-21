@@ -1,0 +1,11 @@
+Windows x64 build request 1
+
+To start a clean build, increment the request number in this file on
+perplexity-search. Check for an existing run before doing this.
+
+For a failed job, use Re-run failed jobs on the existing run while its
+checkpoints are available. Re-running the whole workflow starts over.
+
+Download Helium-Windows-x64-unsigned from the completed run. Only that
+artifact includes the portable ZIP and installer. The numbered source
+and output blocks are temporary internal build data.
