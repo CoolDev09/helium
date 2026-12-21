@@ -24,6 +24,19 @@ def report(count):
         print(f'Processed {count:,} entries', file=sys.stderr, flush=True)
 
 
+def link_target(name, destination):
+    """Rebase internal Windows links without opening the referenced files."""
+    if os.name == 'nt':
+        destination = destination.removeprefix('\\\\?\\')
+    parent = os.path.abspath(os.path.dirname(name))
+    root = os.path.abspath('src')
+    full = os.path.normpath(os.path.join(parent, destination))
+    if (os.path.commonpath([root, full]) != root
+            or ':' in os.path.splitdrive(full)[1]):
+        raise ValueError(f'Link leaves the build tree: {name}')
+    return os.path.relpath(full, parent).replace(os.sep, '/')
+
+
 def save(target):
     count = 0
 
@@ -35,7 +48,15 @@ def save(target):
         info.mtime, fraction = divmod(meta.st_mtime_ns, NS)
         if fraction:
             info.pax_headers['mtime'] = format(Decimal(meta.st_mtime_ns) / NS, 'f')
-        if stat.S_ISDIR(meta.st_mode):
+        junction = getattr(meta, 'st_reparse_tag', 0) == getattr(
+            stat, 'IO_REPARSE_TAG_MOUNT_POINT', -1)
+        if stat.S_ISLNK(meta.st_mode) or junction:
+            info.type = tarfile.SYMTYPE
+            info.linkname = link_target(name, os.readlink(path))
+            if junction or getattr(meta, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_DIRECTORY:
+                info.pax_headers['HELIUM.directory'] = '1'
+            archive.addfile(info)
+        elif stat.S_ISDIR(meta.st_mode):
             info.type = tarfile.DIRTYPE
             archive.addfile(info)
         elif stat.S_ISREG(meta.st_mode):
@@ -56,9 +77,6 @@ def save(target):
                         continue
                     # Windows directory listings can cache old sizes and timestamps.
                     child_meta = os.lstat(entry.path)
-                    if entry.is_symlink() or getattr(child_meta, 'st_reparse_tag', 0) == getattr(
-                            stat, 'IO_REPARSE_TAG_MOUNT_POINT', -1):
-                        raise ValueError(f'Unexpected link in Windows build: {child}')
                     visit(child, entry.path, child_meta)
 
     with tarfile.open(fileobj=sys.stdout.buffer, mode='w|', format=tarfile.PAX_FORMAT,
@@ -70,6 +88,7 @@ def save(target):
 def restore(target):
     count = 0
     directories = []
+    links = []
     if target == 'src/out':
         os.makedirs(local('src'), exist_ok=True)
     with tarfile.open(fileobj=sys.stdin.buffer, mode='r|', bufsize=BUFFER) as archive:
@@ -86,6 +105,9 @@ def restore(target):
             if entry.isdir():
                 os.mkdir(path)
                 directories.append((path, stamp))
+            elif entry.issym():
+                links.append((name, link_target(name, entry.linkname),
+                              entry.pax_headers.get('HELIUM.directory') == '1'))
             elif entry.isreg():
                 with archive.extractfile(entry) as source, open(path, 'xb') as dest:
                     shutil.copyfileobj(source, dest, BUFFER)
@@ -97,6 +119,13 @@ def restore(target):
     # Drain any final record padding before the parent closes the pipe.
     while sys.stdin.buffer.read(BUFFER):
         pass
+    # Never extract files through links. Create links only after the regular
+    # tree is complete, and reject any link nested under another link.
+    for name, destination, is_dir in links:
+        parent = os.path.dirname(name)
+        if os.path.normcase(os.path.realpath(parent)) != os.path.normcase(os.path.abspath(parent)):
+            raise ValueError(f'Unexpected link parent: {name}')
+        os.symlink(destination.replace('/', os.sep), local(name), target_is_directory=is_dir)
     for path, stamp in reversed(directories):
         os.utime(path, ns=(stamp, stamp))
     return count

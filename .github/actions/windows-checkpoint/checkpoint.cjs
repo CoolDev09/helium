@@ -35,10 +35,13 @@ async function withTar(cwd, target, mode, pipe) {
       else reject(new Error('archive ' + mode + ' failed: ' + (signal || code)));
     });
   });
+  const transfer = pipe(save ? child.stdout : child.stdin, status);
   try {
-    await Promise.all([status, pipe(save ? child.stdout : child.stdin)]);
+    await Promise.all([status, transfer]);
   } finally {
     if (child.exitCode === null) child.kill();
+    // A failed writer can exit while an upload still owns block.bin.
+    await Promise.allSettled([status, transfer]);
   }
 }
 
@@ -62,7 +65,7 @@ async function save({cwd, temp, kind, commit, upload, limit = maxPart}) {
     await fs.unlink(path);
   };
   try {
-    await withTar(cwd,target,'save', stream =>
+    await withTar(cwd,target,'save', (stream, status) =>
       pipeline(stream, zlib.createZstdCompress({chunkSize:block,
         params:{[zlib.constants.ZSTD_c_compressionLevel]:1}}), async compressed => {
         // Let pipeline tear down the compressor on rejection. An iterator that
@@ -84,6 +87,8 @@ async function save({cwd, temp, kind, commit, upload, limit = maxPart}) {
             if (bytes === limit) await finish();
           }
         }
+        // A failed archive writer also ends the stream. Never publish its tail.
+        await status;
         if (file) await finish();
       }));
     if (!parts.length) throw new Error('Empty archive');

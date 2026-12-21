@@ -78,6 +78,38 @@ test('failed upload cannot emit a valid manifest',async t=>{
   assert.deepEqual(await fs.readdir(temp),[]);
 });
 
+test('round trip the Chromium camera app link and a directory link',async t=>{
+  const {src,dest,config}=await fixture(t);
+  const folder=join('ash','webui','camera_app_ui','resources');
+  const base=join(src,folder);
+  await fs.mkdir(join(base,'utils'),{recursive:true});
+  await fs.writeFile(join(base,'utils','cca.py'),'camera');
+  try {
+    await fs.symlink(join('utils','cca.py'),join(base,'cca'),'file');
+  } catch (error) {
+    if (error.code!=='EPERM'||process.env.GITHUB_ACTIONS) throw error;
+    return t.skip('Local Windows session lacks symlink privileges');
+  }
+  await fs.symlink(join(base,'utils'),join(base,'tools'),'dir');
+  await fs.symlink(join('..','cca'),join(base,'utils','alias'),'file');
+  const opts={...config,kind:'source'};
+  const manifest=await save(opts);
+  await restore({...opts,cwd:dest,manifest});
+  const restored=join(dest,'src',folder);
+  assert.ok((await fs.lstat(join(restored,'cca'))).isSymbolicLink());
+  assert.ok((await fs.lstat(join(restored,'tools'))).isSymbolicLink());
+  await fs.writeFile(join(restored,'utils','cca.py'),'updated');
+  assert.equal(await fs.readFile(join(restored,'cca'),'utf8'),'updated');
+  assert.equal(await fs.readFile(join(restored,'tools','alias'),'utf8'),'updated');
+});
+
+test('an aborted source archive does not upload a partial final block',async t=>{
+  const {cwd,config,temp,objects}=await fixture(t);
+  await assert.rejects(save({...config,cwd,kind:'output'}),/archive save failed/);
+  assert.equal(objects.length,0);
+  assert.deepEqual(await fs.readdir(temp),[]);
+});
+
 test('deep Chromium paths, subsecond timestamps and files over the streaming buffer',async t=>{
   const {src,dest,config}=await fixture(t);
   const folder=join(...Array(12).fill('generated_source_directory'));
