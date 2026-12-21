@@ -1,0 +1,21 @@
+name: Windows build checkpoint
+description: Stream a source tree or compiler output through verified artifact blocks
+inputs:
+  mode:
+    description: save or restore
+    required: true
+  kind:
+    description: source or output
+    required: true
+  manifest:
+    description: Ordered part IDs, sizes and digests from the preceding job
+    required: false
+  probe:
+    description: Exercise multiple parts on the small test tree
+    default: 'false'
+outputs:
+  manifest:
+    description: Metadata for a successfully saved checkpoint
+runs:
+  using: node24
+  main: checkpoint.cjs

@@ -1,0 +1,79 @@
+// Copyright 2026 Helium fork contributors.
+// Distributed under the terms of the GPL-3.0 license.
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {promises:fs} = require('node:fs');
+const {join} = require('node:path');
+const {tmpdir} = require('node:os');
+const {randomBytes} = require('node:crypto');
+const {save,restore} = require('./checkpoint.cjs');
+
+async function fixture(t) {
+  const root = await fs.mkdtemp(join(tmpdir(),'he-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const src = join(root,'a','src');
+  const cwd = join(root, 'a');
+  const dest = join(root,'b');
+  const temp = join(root,'temp');
+  const out = join(src,'out','Default');
+  for (const dir of [src,dest,temp,join(src,'empty')]) await fs.mkdir(dir,{recursive:true});
+  await fs.writeFile(join(src,'BUILD.gn'),'source');
+  const objects = [];
+  const config = {cwd,temp,commit:'commit-a',limit:16384,
+    async upload(_,file){
+      assert.equal((await fs.readdir(temp)).length,1);
+      const block=await fs.readFile(file);
+      assert.ok(block.length<=config.limit);
+      return objects.push(block);
+    },
+    async download(id,dir){
+      assert.equal((await fs.readdir(temp)).length,1);
+      await fs.writeFile(join(dir,'block.bin'),objects[id-1]);
+    }};
+  return {src,cwd,dest,temp,out,objects,config};
+}
+
+test('source first, then only output, exact bytes, empty folders and timestamps',async t=>{
+  const {src,dest,temp,out,config}=await fixture(t);
+  const blob=randomBytes(352711);
+  const path='a long name '+ 'y'.repeat(122) + ' é.txt';
+  await fs.writeFile(join(src,path),blob);
+  await fs.utimes(join(src,path),1735123456.123,1735123456.123);
+  await fs.mkdir(out,{recursive:true});
+  await fs.writeFile(join(out,'build.ninja'),'graph');
+  await fs.writeFile(join(out,'.siso_deps'),randomBytes(75000));
+  const source=await save({...config,kind:'source'});
+  assert.ok(source.parts.length>20);
+  const output=await save({...config,kind:'output'});
+  assert.ok(output.parts.length>=4 && output.parts.length<8);
+  await restore({...config,kind:'source',cwd:dest,manifest:source});
+  await assert.rejects(fs.access(join(dest,'src','out')), {code:'ENOENT'});
+  assert.deepEqual(await fs.readFile(join(dest,'src',path)),blob);
+  assert.ok((await fs.stat(join(dest,'src','empty'))).isDirectory());
+  const ns=async file=>(await fs.stat(file,{bigint:true})).mtimeNs;
+  assert.equal(await ns(join(src,path)),await ns(join(dest,'src',path)));
+  await restore({...config,kind:'output',cwd:dest,manifest:output});
+  assert.deepEqual(await fs.readFile(join(dest,'src/out/Default/.siso_deps')),
+    await fs.readFile(join(out,'.siso_deps')));
+  assert.deepEqual(await fs.readdir(temp),[]);
+});
+
+test('reject mismatched or corrupted transfers',async t=>{
+  const {src,dest,temp,config,objects}=await fixture(t);
+  await fs.writeFile(join(src,'foo'),randomBytes(120000));
+  const manifest=await save({...config,kind:'source'});
+  const opts={...config,cwd:dest,kind:'source',manifest};
+  await assert.rejects(restore({...opts,commit:'different'}),/incompatible/);
+  await assert.rejects(restore({...opts,kind:'output'}),/incompatible/);
+  objects[0][0]^=1;
+  await assert.rejects(restore(opts),/digest mismatch/);
+  assert.deepEqual(await fs.readdir(temp),[]);
+});
+
+test('failed upload cannot emit a valid manifest',async t=>{
+  const {src,temp,config}=await fixture(t);
+  await fs.writeFile(join(src,'foo'),randomBytes(200000));
+  await assert.rejects(save({...config,kind:'source',upload:async()=>{throw Error('offline');}}),/offline/);
+  assert.deepEqual(await fs.readdir(temp),[]);
+});

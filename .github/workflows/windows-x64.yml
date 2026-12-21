@@ -4,7 +4,10 @@ name: Helium Windows x64
 on:
   push:
     branches: [perplexity-search]
-    paths: [.github/workflows/windows-x64.yml, windows-build.txt]
+    paths:
+      - .github/workflows/windows-x64.yml
+      - .github/actions/windows-checkpoint/**
+      - windows-build.txt
   workflow_dispatch:
 
 permissions:
@@ -20,64 +23,138 @@ env:
 
 # No signing, releases, billing credentials or paid runner labels.
 jobs:
-  part01:
-    if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/perplexity-search'
+  # Never invest hours of compilation before testing an actual cross-VM transfer.
+  test-save:
+    if: &public github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/perplexity-search'
     runs-on: windows-2025
-    timeout-minutes: 360
-    outputs: &outputs
-      resume: ${{ steps.compile.outputs.resume }}
-      root: ${{ steps.paths.outputs.root }}
-    steps: &build
-      - name: Select build and checkpoint volumes
-        id: paths
+    timeout-minutes: 15
+    outputs:
+      probe: ${{ steps.save.outputs.manifest }}
+    steps:
+      - &git
+        name: Configure checkout
         shell: pwsh
-        env:
-          PREVIOUS_ROOT: ${{ join(needs.*.outputs.root, '') }}
-          JOB_ID: ${{ github.job }}
         run: |
-          $number = [int]$env:JOB_ID.Substring(4)
-          $volumes = @(Get-PSDrive -PSProvider FileSystem |
-            Where-Object { $_.Name -in @('C','D') } | Sort-Object Free -Descending)
-          $volumes | Select-Object Name, @{Name='FreeGiB';Expression={[math]::Floor($_.Free/1GB)}}
-          # Siso needs the same absolute path across jobs.
-          $root = if ($number -eq 1) { Join-Path $volumes[0].Root 'he' } else { $env:PREVIOUS_ROOT }
-          if ($root -notin @('C:\he','D:\he') -or (Test-Path -LiteralPath $root)) {
-            throw "Cannot reserve build directory ($root)"
-          }
-          $primary = $volumes | Where-Object { $_.Name -eq $root.Substring(0,1) }
-          if ($primary.Free -lt 22GB) { throw 'Insufficient space for the Chromium sources.' }
-          $other = $volumes | Where-Object Name -ne $primary.Name | Select-Object -First 1
-          $drive = if ($other.Free -ge 18GB) { $other.Root } else { $primary.Root }
-          $transfer = Join-Path $drive 'he-transfer'
-          New-Item -Path $transfer -ItemType Directory -ErrorAction Stop | Out-Null
-          "root=$root" >> $env:GITHUB_OUTPUT
-          "transfer=$transfer" >> $env:GITHUB_OUTPUT
-          "read=checkpoint-$(1 - ($number % 2))" >> $env:GITHUB_OUTPUT
-          "write=checkpoint-$($number % 2)" >> $env:GITHUB_OUTPUT
-          "HE_ROOT=$root" >> $env:GITHUB_ENV
-          "HE_TRANSFER=$transfer" >> $env:GITHUB_ENV
-          "HE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
           git config --global core.autocrlf false
           git config --global core.longpaths true
-
-      - name: Check out matching Windows packaging
+      - &packaging
+        name: Check out matching Windows packaging
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: imputnet/helium-windows
           ref: a2c0cdd211aee6263fe5c26de1af7702d48d2a2a
           persist-credentials: false
           path: win
-      - name: Use this fork commit as helium-chromium
+      - &fork
+        name: Use this fork commit as helium-chromium
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           path: win/helium-chromium
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - &deps
+        name: Install the pinned Windows artifact client
+        shell: pwsh
+        run: |
+          $lib = '.\win\.github\actions\stage'
+          $dest = Join-Path $env:RUNNER_TEMP 'he-client'
+          New-Item -Path $dest -ItemType Directory | Out-Null
+          Copy-Item -Path "$lib\package*.json" -Destination $dest
+          Set-Location -LiteralPath $dest
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test integrity checks and prepare a multi-block sample
+        shell: pwsh
+        run: |
+          node --test ./win/helium-chromium/.github/actions/windows-checkpoint/checkpoint.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Local checkpoint tests failed.' }
+          $root = Join-Path $env:RUNNER_TEMP 'probe'
+          $folder = Join-Path $root 'build\src\out\Default'
+          New-Item -ItemType Directory -Path $folder -Force | Out-Null
+          $data = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(1048576)
+          [IO.File]::WriteAllBytes("$folder\.siso_deps", $data)
+          Set-Content -LiteralPath "$folder\build.ninja" -Value $env:GITHUB_SHA
+          "HE_ROOT=$root" >> $env:GITHUB_ENV
+          "HE_TRANSFER=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - name: Save sample in small parts
+        id: save
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
+        with:
+          mode: save
+          kind: output
+          probe: 'true'
+
+  test-restore:
+    needs: test-save
+    if: *public
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - *git
+      - *packaging
+      - *fork
+      - *deps
+      - name: Create an empty destination
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'probe'
+          New-Item -Path "$root\build" -ItemType Directory -Force | Out-Null
+          "HE_ROOT=$root" >> $env:GITHUB_ENV
+          "HE_TRANSFER=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - name: Restore on a fresh Windows runner
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
+        with:
+          mode: restore
+          kind: output
+          manifest: ${{ needs.test-save.outputs.probe }}
+      - name: Check restored files
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:HE_ROOT 'build\src\out\Default'
+          if ((Get-Content -LiteralPath "$folder\build.ninja") -ne $env:GITHUB_SHA -or
+              (Get-Item -LiteralPath "$folder\.siso_deps" -Force).Length -ne 1048576) {
+            throw 'Cross-runner checkpoint test failed.'
+          }
+
+  prepare:
+    needs: test-restore
+    if: *public
+    runs-on: windows-2025
+    timeout-minutes: 240
+    outputs:
+      root: ${{ steps.paths.outputs.root }}
+      source: ${{ steps.source.outputs.manifest }}
+      seed: ${{ steps.seed.outputs.manifest }}
+    steps:
+      - &volumes
+        name: Select the build disk and preserve its path across runners
+        id: paths
+        shell: pwsh
+        env:
+          PREVIOUS_ROOT: ${{ join(needs.*.outputs.root, '') }}
+        run: |
+          $volumes = @(Get-PSDrive -PSProvider FileSystem |
+            Where-Object { $_.Name -in @('C','D') } | Sort-Object Free -Descending)
+          $volumes | Select-Object Name, @{Name='FreeGiB';Expression={[math]::Floor($_.Free/1GB)}}
+          $root = if ($env:PREVIOUS_ROOT) { $env:PREVIOUS_ROOT } else { Join-Path $volumes[0].Root 'he' }
+          if ($root -notin @('C:\he','D:\he') -or (Test-Path -LiteralPath $root)) {
+            throw "Cannot reserve the expected build directory ($root)"
+          }
+          $primary = $volumes | Where-Object { $_.Name -eq $root.Substring(0,1) }
+          if ($primary.Free -lt 22GB) { throw 'Insufficient space to unpack Chromium.' }
+          "root=$root" >> $env:GITHUB_OUTPUT
+          "HE_ROOT=$root" >> $env:GITHUB_ENV
+          "HE_TRANSFER=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - *git
+      - *packaging
+      - *fork
+      - *deps
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
 
-      - name: Prepare Visual Studio, SDK and build directory
+      - &sdk
+        name: Prepare Visual Studio, SDK and build directory
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -108,60 +185,91 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot enable NTFS compression for build files.' }
           Get-PSDrive -PSProvider FileSystem
 
-      - name: Download the preceding checkpoint from this run
-        if: github.job != 'part01'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ${{ steps.paths.outputs.read }}
-          path: ${{ steps.paths.outputs.transfer }}
-          digest-mismatch: error
-      - name: Restore build tree and modification times
-        if: github.job != 'part01'
+      - name: Prepare Chromium and generate the build graph once
         shell: pwsh
         run: |
-          $archive = Join-Path $env:HE_TRANSFER 'tree.zip'
           Set-Location -LiteralPath $env:HE_ROOT
-          7z x $archive '-obuild' -y -bso0
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath 'build\src\out\Default\build.ninja')) {
-            throw 'Invalid checkpoint. Refusing to restart from scratch.'
-          }
-          Remove-Item -LiteralPath $archive
+          python -c "import build; build.prepare_source(build.parse_args()); build.gn.write_args(False, False); build.gn.gen()"
+          if ($LASTEXITCODE -ne 0) { throw 'Source preparation failed.' }
+          Get-PSDrive -PSProvider FileSystem
+      - name: Store the immutable source tree once
+        id: source
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
+        with:
+          mode: save
+          kind: source
+      - name: Store initial Ninja graph
+        id: seed
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
+        with:
+          mode: save
+          kind: output
 
+  # Start with a short real compiler run to prove resumption. After that,
+  # limit compilation to two hours, leaving time for transfer and packaging.
+  part01:
+    needs: prepare
+    if: *public
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: &outputs
+      resume: ${{ steps.compile.outputs.resume }}
+      manifest: ${{ steps.save.outputs.manifest }}
+    steps: &build
+      - *volumes
+      - *git
+      - *packaging
+      - *fork
+      - *deps
+      - *python
+      - *sdk
+      - name: Restore verified Chromium sources
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
+        with:
+          mode: restore
+          kind: source
+          manifest: ${{ needs.prepare.outputs.source }}
+      - name: Restore the previous compiler state
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
+        with:
+          mode: restore
+          kind: output
+          manifest: ${{ github.job == 'part01' && needs.prepare.outputs.seed || join(needs.*.outputs.manifest, '') }}
       - name: Compile Helium for Windows x64
         id: compile
         shell: pwsh
+        env:
+          HE_STAGE: ${{ github.job }}
         run: |
           Set-Location -LiteralPath $env:HE_ROOT
-          # Upstream allows 5.5 hours. Reserve another 30 minutes for transfers.
-          $start = [long]$env:HE_START - 1800
           $PSNativeCommandUseErrorActionPreference = $false
-          python build.py --ci $start -j 3
+          $seconds = if ($env:HE_STAGE -eq 'part01') { 300 } else { 7200 }
+          $tail = [System.Collections.Generic.Queue[string]]::new()
+          $next = Get-Date
+          python -c "from scripts import gn; gn.autoninja(gn.RELEASE_TARGETS, jobs=3, timeout=$seconds)" 2>&1 |
+            ForEach-Object {
+              $line = "$_"
+              $tail.Enqueue($line)
+              if ($tail.Count -gt 60) { [void]$tail.Dequeue() }
+              if ((Get-Date) -ge $next -or $line -match 'FAILED:|fatal error|error [A-Z]+\d+|error:') {
+                Write-Host $line
+                $next = (Get-Date).AddSeconds(60)
+              }
+            }
           $result = $LASTEXITCODE
+          $tail | ForEach-Object { Write-Host $_ }
           if ($result -notin @(0,42)) { throw "Compilation failed ($result)." }
           if (!(Test-Path -LiteralPath 'build\src\out\Default\build.ninja')) { throw 'Missing Ninja build graph.' }
           "resume=$(if ($result -eq 42) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
           Get-PSDrive -PSProvider FileSystem
           exit 0
-
-      - name: Save incremental compiler state
+      - name: Save compiler output in verified blocks
         if: steps.compile.outputs.resume == 'true'
-        shell: pwsh
-        run: |
-          Set-Location -LiteralPath (Join-Path $env:HE_ROOT 'build')
-          $archive = Join-Path $env:HE_TRANSFER 'tree.zip'
-          7z a -tzip -mx=1 -mtc=on -mmt=4 -bso0 $archive src
-          if ($LASTEXITCODE -ne 0) { throw 'Checkpoint creation failed.' }
-          Get-Item -LiteralPath $archive | Select-Object Name,Length
-      - name: Keep two alternating checkpoints for retries
-        if: steps.compile.outputs.resume == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: save
+        uses: ./win/helium-chromium/.github/actions/windows-checkpoint
         with:
-          name: ${{ steps.paths.outputs.write }}
-          path: ${{ steps.paths.outputs.transfer }}/tree.zip
-          retention-days: 1
-          compression-level: 0
-          overwrite: true
-          if-no-files-found: error
+          mode: save
+          kind: output
 
       - name: Build unsigned portable ZIP and Windows installer
         if: steps.compile.outputs.resume == 'false'
@@ -194,122 +302,386 @@ jobs:
           overwrite: true
 
   part02:
-    needs: part01
+    needs: [prepare, part01]
     if: needs.part01.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part03:
-    needs: part02
+    needs: [prepare, part02]
     if: needs.part02.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part04:
-    needs: part03
+    needs: [prepare, part03]
     if: needs.part03.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part05:
-    needs: part04
+    needs: [prepare, part04]
     if: needs.part04.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part06:
-    needs: part05
+    needs: [prepare, part05]
     if: needs.part05.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part07:
-    needs: part06
+    needs: [prepare, part06]
     if: needs.part06.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part08:
-    needs: part07
+    needs: [prepare, part07]
     if: needs.part07.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part09:
-    needs: part08
+    needs: [prepare, part08]
     if: needs.part08.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part10:
-    needs: part09
+    needs: [prepare, part09]
     if: needs.part09.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part11:
-    needs: part10
+    needs: [prepare, part10]
     if: needs.part10.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part12:
-    needs: part11
+    needs: [prepare, part11]
     if: needs.part11.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part13:
-    needs: part12
+    needs: [prepare, part12]
     if: needs.part12.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part14:
-    needs: part13
+    needs: [prepare, part13]
     if: needs.part13.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   part15:
-    needs: part14
+    needs: [prepare, part14]
     if: needs.part14.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part16:
+    needs: [prepare, part15]
+    if: needs.part15.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part17:
+    needs: [prepare, part16]
+    if: needs.part16.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part18:
+    needs: [prepare, part17]
+    if: needs.part17.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part19:
+    needs: [prepare, part18]
+    if: needs.part18.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part20:
+    needs: [prepare, part19]
+    if: needs.part19.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part21:
+    needs: [prepare, part20]
+    if: needs.part20.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part22:
+    needs: [prepare, part21]
+    if: needs.part21.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part23:
+    needs: [prepare, part22]
+    if: needs.part22.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part24:
+    needs: [prepare, part23]
+    if: needs.part23.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part25:
+    needs: [prepare, part24]
+    if: needs.part24.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part26:
+    needs: [prepare, part25]
+    if: needs.part25.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part27:
+    needs: [prepare, part26]
+    if: needs.part26.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part28:
+    needs: [prepare, part27]
+    if: needs.part27.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part29:
+    needs: [prepare, part28]
+    if: needs.part28.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part30:
+    needs: [prepare, part29]
+    if: needs.part29.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part31:
+    needs: [prepare, part30]
+    if: needs.part30.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part32:
+    needs: [prepare, part31]
+    if: needs.part31.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part33:
+    needs: [prepare, part32]
+    if: needs.part32.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part34:
+    needs: [prepare, part33]
+    if: needs.part33.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part35:
+    needs: [prepare, part34]
+    if: needs.part34.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part36:
+    needs: [prepare, part35]
+    if: needs.part35.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part37:
+    needs: [prepare, part36]
+    if: needs.part36.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part38:
+    needs: [prepare, part37]
+    if: needs.part37.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part39:
+    needs: [prepare, part38]
+    if: needs.part38.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part40:
+    needs: [prepare, part39]
+    if: needs.part39.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part41:
+    needs: [prepare, part40]
+    if: needs.part40.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part42:
+    needs: [prepare, part41]
+    if: needs.part41.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part43:
+    needs: [prepare, part42]
+    if: needs.part42.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part44:
+    needs: [prepare, part43]
+    if: needs.part43.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part45:
+    needs: [prepare, part44]
+    if: needs.part44.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part46:
+    needs: [prepare, part45]
+    if: needs.part45.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part47:
+    needs: [prepare, part46]
+    if: needs.part46.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
+    outputs: *outputs
+    steps: *build
+
+  part48:
+    needs: [prepare, part47]
+    if: needs.part47.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 355
     outputs: *outputs
     steps: *build
 
   exhausted:
-    needs: part15
-    if: needs.part15.outputs.resume == 'true' && github.event.repository.visibility == 'public'
+    needs: part48
+    if: needs.part48.outputs.resume == 'true' && github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "::error::Helium exceeded 15 stages. No complete browser was produced."
+          echo "::error::Helium exceeded 48 stages. No complete browser was produced."
           exit 1
