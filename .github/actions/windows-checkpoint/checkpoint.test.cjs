@@ -77,3 +77,23 @@ test('failed upload cannot emit a valid manifest',async t=>{
   await assert.rejects(save({...config,kind:'source',upload:async()=>{throw Error('offline');}}),/offline/);
   assert.deepEqual(await fs.readdir(temp),[]);
 });
+
+test('deep Chromium paths, subsecond timestamps and files over the streaming buffer',async t=>{
+  const {src,dest,config}=await fixture(t);
+  const folder=join(...Array(12).fill('generated_source_directory'));
+  const name=join(folder,'resource.bin');
+  const payload=randomBytes(1024*1024+31);
+  await fs.mkdir(join(src,folder),{recursive:true});
+  await fs.writeFile(join(src,name),payload);
+  config.limit=262144;
+  const opts={...config,kind:'source'};
+  const manifest=await save(opts);
+  assert.equal(manifest.parts.length,5);
+  await restore({...opts,cwd:dest,manifest});
+  assert.deepEqual(await fs.readFile(join(dest,'src',name)),payload);
+  for(const file of [folder,name]){
+    const original=await fs.stat(join(src,file),{bigint:true});
+    const restored=await fs.stat(join(dest,'src',file),{bigint:true});
+    assert.equal(restored.mtimeNs,original.mtimeNs,file);
+  }
+});

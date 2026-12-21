@@ -13,7 +13,7 @@ const zlib = require('node:zlib');
 
 const block = 1024 * 1024;
 const maxPart = 512 * block;
-const tar = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+const archiver = join(__dirname, 'archive.py');
 const hash = () => createHash('sha256');
 const tree = kind => {
   if (kind === 'source') return 'src';
@@ -23,15 +23,16 @@ const tree = kind => {
 
 // The two actions run on different VMs. Preserve sub-second modification
 // times and empty directories, including the hidden Siso and Ninja state.
-async function withTar(cwd, args, mode, pipe) {
+async function withTar(cwd, target, mode, pipe) {
   const save = mode === 'save';
-  const child = spawn(tar, args, {cwd, windowsHide:true,
+  const child = spawn(process.platform === 'win32' ? 'python' : 'python3',
+    ['-I', archiver, mode, target], {cwd, windowsHide:true,
     stdio: save ? ['ignore','pipe','inherit'] : ['pipe','ignore','inherit']});
   const status = new Promise((resolve, reject) => {
     child.on('error', reject);
     child.on('close', (code, signal) => {
       if (code === 0) resolve();
-      else reject(new Error('tar ' + mode + ' failed: ' + (signal || code)));
+      else reject(new Error('archive ' + mode + ' failed: ' + (signal || code)));
     });
   });
   try {
@@ -61,8 +62,7 @@ async function save({cwd, temp, kind, commit, upload, limit = maxPart}) {
     await fs.unlink(path);
   };
   try {
-    const exclude = kind === 'source' ? ['--exclude=src/out'] : [];
-    await withTar(cwd,['--format=pax','-cf','-',...exclude,target],'save', stream =>
+    await withTar(cwd,target,'save', stream =>
       pipeline(stream, zlib.createZstdCompress({chunkSize:block,
         params:{[zlib.constants.ZSTD_c_compressionLevel]:1}}), async compressed => {
         // Let pipeline tear down the compressor on rejection. An iterator that
@@ -126,7 +126,7 @@ async function restore({cwd, temp, kind, commit, download, manifest}) {
       }
     }
   }
-  await withTar(cwd, ['-xf','-'], 'restore', stream =>
+  await withTar(cwd, target, 'restore', stream =>
     pipeline(blocks(), zlib.createZstdDecompress({chunkSize:block}), stream));
   await fs.access(join(cwd,target,kind === 'source' ? 'BUILD.gn' : 'Default/build.ninja'));
   console.log('Verified and restored %s (%d parts)',kind,manifest.parts.length);
