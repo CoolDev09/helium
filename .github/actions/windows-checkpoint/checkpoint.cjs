@@ -65,7 +65,9 @@ async function save({cwd, temp, kind, commit, upload, limit = maxPart}) {
     await withTar(cwd,['--format=pax','-cf','-',...exclude,target],'save', stream =>
       pipeline(stream, zlib.createZstdCompress({chunkSize:block,
         params:{[zlib.constants.ZSTD_c_compressionLevel]:1}}), async compressed => {
-        for await (const chunk of compressed) {
+        // Let pipeline tear down the compressor on rejection. An iterator that
+        // destroys it first can replace the original upload error with AbortError.
+        for await (const chunk of compressed.iterator({destroyOnReturn:false})) {
           let pos = 0;
           while (pos < chunk.length) {
             if (!file) {
