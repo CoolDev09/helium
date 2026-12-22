@@ -24,6 +24,10 @@ def report(count):
         print(f'Processed {count:,} entries', file=sys.stderr, flush=True)
 
 
+class ExternalLink(ValueError):
+    """The link points to a runner-local path outside src."""
+
+
 def link_target(name, destination):
     """Rebase internal Windows links without opening the referenced files."""
     if os.name == 'nt':
@@ -31,9 +35,15 @@ def link_target(name, destination):
     parent = os.path.abspath(os.path.dirname(name))
     root = os.path.abspath('src')
     full = os.path.normpath(os.path.join(parent, destination))
-    if (os.path.commonpath([root, full]) != root
-            or ':' in os.path.splitdrive(full)[1]):
-        raise ValueError(f'Link leaves the build tree: {name}')
+    # commonpath raises ValueError between drives (including UNC shares).
+    try:
+        common = os.path.commonpath([root, full])
+    except ValueError as exc:
+        raise ExternalLink(f'Link is on another volume: {name}') from exc
+    if os.path.normcase(common) != os.path.normcase(root):
+        raise ExternalLink(f'Link leaves the build tree: {name}')
+    if ':' in os.path.splitdrive(full)[1]:
+        raise ValueError(f'Invalid link target: {name}')
     return os.path.relpath(full, parent).replace(os.sep, '/')
 
 
@@ -52,7 +62,15 @@ def save(target):
             stat, 'IO_REPARSE_TAG_MOUNT_POINT', -1)
         if stat.S_ISLNK(meta.st_mode) or junction:
             info.type = tarfile.SYMTYPE
-            info.linkname = link_target(name, os.readlink(path))
+            try:
+                info.linkname = link_target(name, os.readlink(path))
+            except ExternalLink:
+                # Output can contain links to temporary logs on the current VM.
+                # Don't open or recreate those paths. Keep source and restore strict.
+                if target != 'src/out' or name == target:
+                    raise
+                print(f'Omitting runner-local output link: {name}', file=sys.stderr)
+                return
             if junction or getattr(meta, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_DIRECTORY:
                 info.pax_headers['HELIUM.directory'] = '1'
             archive.addfile(info)

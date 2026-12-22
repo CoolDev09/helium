@@ -103,6 +103,33 @@ test('round trip the Chromium camera app link and a directory link',async t=>{
   assert.equal(await fs.readFile(join(restored,'tools','alias'),'utf8'),'updated');
 });
 
+test('output omits runner-local links but retains compiler state and internal links',async t=>{
+  const {src,dest,temp,out,config}=await fixture(t);
+  await fs.mkdir(out,{recursive:true});
+  await fs.writeFile(join(out,'build.ninja'),'graph');
+  const deps=randomBytes(23241);
+  await fs.writeFile(join(out,'.siso_deps'),deps);
+  await fs.symlink('.siso_deps',join(out,'internal'),'file');
+  // Like a Siso log pointer, this is outside src and may be on a different drive.
+  const runnerLog=process.platform==='win32'
+    ? (out[0].toUpperCase()==='C' ? 'D:\\temp\\runner.log' : 'C:\\temp\\runner.log')
+    : join(temp,'runner.log');
+  await fs.symlink(runnerLog,join(out,'siso.exe.INFO'),'file');
+  await fs.symlink(join('..','..','..','local.log'),join(out,'local-link'),'file');
+  const opts={...config,kind:'output'};
+  const manifest=await save(opts);
+  await restore({...opts,cwd:dest,manifest});
+  const restored=join(dest,'src','out','Default');
+  assert.deepEqual(await fs.readFile(join(restored,'internal')),deps);
+  assert.ok((await fs.lstat(join(restored,'internal'))).isSymbolicLink());
+  assert.equal(await fs.readFile(join(restored,'build.ninja'),'utf8'),'graph');
+  for(const name of ['siso.exe.INFO','local-link']){
+    await assert.rejects(fs.lstat(join(restored,name)),{code:'ENOENT'});
+  }
+  await fs.symlink(runnerLog,join(src,'nonportable'),'file');
+  await assert.rejects(save({...config,kind:'source'}),/archive save failed/);
+});
+
 test('an aborted source archive does not upload a partial final block',async t=>{
   const {cwd,config,temp,objects}=await fixture(t);
   await assert.rejects(save({...config,cwd,kind:'output'}),/archive save failed/);
