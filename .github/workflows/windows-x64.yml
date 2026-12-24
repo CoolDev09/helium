@@ -192,6 +192,30 @@ jobs:
           python -c "import build; build.prepare_source(build.parse_args()); build.gn.write_args(False, False); build.gn.gen()"
           if ($LASTEXITCODE -ne 0) { throw 'Source preparation failed.' }
           Get-PSDrive -PSProvider FileSystem
+      # The onboarding generator writes a header under out/ AND src/lib/strings.ts
+      # inside the component. Ninja only tracks the header. Keep both in the
+      # initial snapshots so a new VM never has a header without its TS module.
+      - name: Build Helium onboarding before freezing the source tree
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          python -c "from scripts import gn; gn.autoninja(['gen/components/helium_onboarding/dist/index.html'], jobs=3)"
+          if ($LASTEXITCODE -ne 0) { throw 'Helium onboarding build failed.' }
+      - &verify_onboarding
+        name: Verify generated onboarding files
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath "$env:HE_ROOT\build\src"
+          $gen = 'out\Default\gen\components\helium_onboarding'
+          foreach ($path in @(
+            'components\helium_onboarding\src\lib\strings.ts'
+            "$gen\helium_onboarding_localized_strings.h"
+            "$gen\dist\index.html"
+          )) {
+            $file = Get-Item -LiteralPath $path -ErrorAction Stop
+            if ($file.Length -eq 0) { throw "Empty onboarding file $path" }
+            Write-Host "Verified $path ($($file.Length) bytes)"
+          }
       - name: Store the immutable source tree once
         id: source
         uses: ./win/helium-chromium/.github/actions/windows-checkpoint
@@ -235,6 +259,7 @@ jobs:
           mode: restore
           kind: output
           manifest: ${{ github.job == 'part01' && needs.prepare.outputs.seed || join(needs.*.outputs.manifest, '') }}
+      - *verify_onboarding
       - name: Compile Helium for Windows x64
         id: compile
         shell: pwsh
@@ -246,13 +271,16 @@ jobs:
           $seconds = if ($env:HE_STAGE -eq 'part01') { 300 } else { 7200 }
           $tail = [System.Collections.Generic.Queue[string]]::new()
           $next = Get-Date
+          $diagnostics = 0
           python -c "from scripts import gn; gn.autoninja(gn.RELEASE_TARGETS, jobs=3, timeout=$seconds)" 2>&1 |
             ForEach-Object {
               $line = "$_"
               $tail.Enqueue($line)
               if ($tail.Count -gt 60) { [void]$tail.Dequeue() }
-              if ((Get-Date) -ge $next -or $line -match 'FAILED:|fatal error|error [A-Z]+\d+|error:') {
+              if ($line -match '^\s*FAILED:') { $diagnostics = 90 }
+              if ($diagnostics -gt 0 -or (Get-Date) -ge $next -or $line -match 'FAILED:|fatal error|error [A-Z]+\d+|error:') {
                 Write-Host $line
+                if ($diagnostics -gt 0) { $diagnostics-- }
                 $next = (Get-Date).AddSeconds(60)
               }
             }
