@@ -15,7 +15,9 @@ permissions:
 
 concurrency:
   group: helium-windows-x64
-  cancel-in-progress: false
+  # Only an explicitly marked replacement push can supersede an existing run.
+  # Ordinary builds, manual dispatches and failed-job retries keep their queue.
+  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == '1' && startsWith(github.event.head_commit.message, '[replace-build] ') }}
 
 env:
   PYTHONUTF8: '1'

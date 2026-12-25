@@ -4,6 +4,21 @@
 export const chat = 'https://chatgpt.com/';
 export const signIn = chat + 'auth/login';
 export const chatAccess = {origins: [chat + '*']};
+export const apps = [
+  {name:'Gmail', slug:'gmail'},
+  {name:'Google Drive', slug:'google-drive'},
+  {name:'Google Calendar', slug:'google-calendar'}
+];
+
+// Name the requested tools in a normal ChatGPT conversation. Only ChatGPT
+// owns the connection, account choice, permissions, and approval UI.
+export function withApps(text, selected) {
+  const names = apps.filter(app => selected.includes(app.slug)).map(app => app.name);
+  if (!names.length) return text;
+  return 'Use my connected ' + names.join(' and ') + ' for this request. ' +
+    'If access is unavailable, tell me which connection I need. ' +
+    'Ask before sending, changing, or deleting anything.\n\n' + text;
+}
 export const api = 'https://api.openai.com/v1/responses';
 export const grants = {origins: ['https://api.openai.com/*']};
 export const effects = {

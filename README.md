@@ -46,6 +46,7 @@ between dark, light and system colors, change backgrounds or hide shortcuts.
 | Action | How to use it |
 | --- | --- |
 | Open ChatGPT | Click the speech bubble in the toolbar or press **Alt+Shift+A**. |
+| Use connected apps | Choose **Apps** in the composer and select Gmail, Google Drive or Google Calendar. **Manage** opens the corresponding ChatGPT connection page. |
 | Ask about a region | On a regular web page press **Alt+Shift+S**, then drag. Escape cancels. Review the cropped image in the sidebar. |
 | Analyze a saved image | Paste or drop it into the sidebar composer, or use the picture button. |
 | Ask about text | Select a passage and right-click it. Choose Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
@@ -58,6 +59,16 @@ between dark, light and system colors, change backgrounds or hide shortcuts.
 in there and come back to the original page. If you are signed in already,
 you can just use **Open draft**. Your account and available models stay on
 ChatGPT. The button is a shortcut, not an indicator of account status.
+
+**Connected apps** use the signed-in ChatGPT web conversation. Choose
+**Apps → Open ChatGPT** to use the full chat, including its + menu and
+@ mentions. **Browse all apps** opens the ChatGPT plugin directory. Select
+apps in the panel to name them in the next request. Removing a chip removes
+the request for that app. ChatGPT handles actual tool selection and any
+authorization. Availability depends on your ChatGPT workspace and model.
+The assistant has no Google account permissions. When you choose an app it
+removes the automatic page excerpt so you can add it back deliberately.
+Connected apps are unavailable in the optional API mode.
 
 Opening the assistant from the toolbar prepares a local preview of the
 selected text or readable page. Expand the attachment to review or edit it,

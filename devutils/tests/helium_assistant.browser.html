@@ -54,6 +54,15 @@ for(const [url,width] of [['panel.html',340],['home.html',600],['home.html',360]
  check(d.body.scrollWidth<=width,'width '+width);
  if(url.startsWith('panel')){
   check(d.querySelectorAll('#tasks button').length===6,'actions');
+  d.getElementById('apps').click();
+  check(d.getElementById('appPicker').open,'app picker');
+  const appList=d.querySelectorAll('#appList input');
+  check(appList.length===3,'connected apps');
+  appList[0].click();appList[1].click();
+  d.getElementById('useApps').click();
+  check(d.querySelectorAll('#appTags button').length===2,'multiple apps');
+  d.querySelector('#appTags button').click();
+  check(d.querySelectorAll('#appTags button').length===1,'remove app');
   d.getElementById('mode').click();
   check(d.getElementById('options').open,'prefs');
   d.getElementById('options').close();

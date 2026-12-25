@@ -1,7 +1,10 @@
 // Copyright 2026 Helium fork contributors.
 // Distributed under the terms of the GPL-3.0 license.
 
-import {api, grants, chat, chatAccess, signIn, effects, pixels, requestBody, answerText, handoff, promptText, openBeside} from './core.js';
+import {
+  api, grants, chat, chatAccess, signIn, apps, withApps, effects, pixels, requestBody,
+  answerText, handoff, promptText, openBeside
+} from './core.js';
 import {readContext, replaceSelection, selectedReply, chatPath, transfer} from './bridge.js';
 import {listControls, runControl, describeControls, guidePrompt, parsePlan} from './guide.js';
 import {$, guard, icon, status, store} from './ui.js';
@@ -17,6 +20,7 @@ let sharing = {autoPage:true, drafts:true, ...(await store.get('sharing')).shari
 let granted = browser && await browser.permissions.contains(chatAccess);
 let reading = 0;
 let guide = null;
+let chosen = [], autoAttached = false;
 const defaultImage = 'What is in this image? Explain the important details.';
 const starters = {
   write: 'Help me write a clear, natural draft about ',
@@ -25,13 +29,24 @@ const starters = {
 };
 
 function render() {
-  const choice = handoff(question.value.trim(), excerpt.value, image);
+  const choice = handoff(question.value.trim(), guide?.labels || excerpt.value || chosen.length, image);
   const draft = !key && sharing.drafts && !fallback;
   $('mode').querySelector('span').textContent = key ? 'GPT-5 mini' : 'ChatGPT';
   $('empty').hidden = history.length > 0;
   $('attachment').hidden = !(image || excerpt.value || $('sourceLabel').textContent);
   $('preview').hidden = !image;
   $('login').hidden = !!key;
+  $('sources').hidden = !!key || !!guide;
+  $('appTags').replaceChildren();
+  for (const app of apps.filter(item => chosen.includes(item.slug))) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.disabled = busy;
+    remove.setAttribute('aria-label','Remove ' + app.name);
+    remove.append(app.name, icon('x'));
+    remove.onclick = () => { chosen = chosen.filter(slug => slug !== app.slug); render(); };
+    $('appTags').append(remove);
+  }
   $('follow').hidden = !partner && !editTarget;
   $('review').hidden = !editTarget;
   $('guideBar').hidden = !guide;
@@ -65,6 +80,7 @@ function render() {
 }
 function detach(keepEdit = false) {
   reading++;
+  autoAttached = false;
   if (!keepEdit) {
     editTarget = guide = null;
     $('steps').close();
@@ -79,6 +95,8 @@ function detach(keepEdit = false) {
 }
 function clear() {
   epoch++;
+  chosen = [];
+  $('appPicker').close();
   partner = thread = null;
   $('edit').close();
   $('replacement').value = $('original').value = '';
@@ -109,7 +127,7 @@ $('copyDraft').onclick = guard(async () => {
   }
 });
 $('copyQuestion').onclick = guard(async () => {
-  await navigator.clipboard.writeText(question.value.trim());
+  await navigator.clipboard.writeText(withApps(question.value.trim(), chosen));
   status('Question copied. Paste it alongside the image.');
 });
 $('reset').onclick = guard(async () => {
@@ -153,7 +171,7 @@ async function attachPage(task, automatic = false, job = null) {
   const version = epoch, read = ++reading;
   const tab = await active(true);
   if (version !== epoch || read !== reading || tab.pendingUrl) return;
-  if (automatic && (new URL(tab.url).origin === new URL(chat).origin || !sharing.autoPage)) return;
+  if (automatic && (chosen.length || new URL(tab.url).origin === new URL(chat).origin || !sharing.autoPage)) return;
   sourceTab = tab.id;
   const token = crypto.randomUUID();
   const selectionOnly = !!job?.selection || task === 'rewrite';
@@ -171,6 +189,7 @@ async function attachPage(task, automatic = false, job = null) {
     const label = context.selection ? 'Selected text' : new URL(tab.url).hostname;
     attachText(context.text, label + ' · ' + context.text.length.toLocaleString() + ' chars',
       context.clipped, automatic && !context.selection);
+    autoAttached = automatic;
     if (context.edit && frame.documentId && !job?.clipped) {
       editTarget = {tabId:tab.id, url:tab.url, documentId:frame.documentId, token, original:context.text};
       $('replacement').value = '';
@@ -408,7 +427,7 @@ async function inlineReply(text, version) {
 }
 
 function webPrompt(text) {
-  return guide ? guidePrompt(text.trim(), guide.labels, guide.code) : promptText(text, excerpt.value);
+  return guide ? guidePrompt(text.trim(), guide.labels, guide.code) : promptText(withApps(text, chosen), excerpt.value);
 }
 
 $('guide').onclick = guard(async () => {
@@ -423,6 +442,7 @@ $('guide').onclick = guard(async () => {
   const items = frame.result;
   while (describeControls(items).length > 16000) items.pop();
   const labels = describeControls(items);
+  chosen = [];
   sourceTab = tab.id;
   attachText(labels, 'Page controls · ' + items.length);
   guide = {token, code:token.slice(0,8), tab, documentId:frame.documentId, labels, items, steps:[]};
@@ -514,6 +534,63 @@ $('run').onclick = async event => {
   } finally { $('run').disabled = false; }
 };
 
+// Connections live exclusively in the user's ChatGPT profile. Opening a
+// plugin never transmits the draft, its attachment, or the source URL.
+async function openPlugin(slug = '') {
+  const url = chat + 'plugins' + (slug ? '/' + slug : '');
+  if (!browser) return window.open(url, '_blank', 'noopener');
+  await browser.windows.create({url, type:'normal', focused:true});
+}
+const appInputs = new Map();
+for (const {name,slug} of apps) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  const label = document.createElement('label');
+  label.className = 'check';
+  label.append(input,name);
+  const connect = document.createElement('button');
+  connect.className = 'quiet';
+  connect.textContent = 'Manage';
+  connect.setAttribute('aria-label','Connect or manage ' + name);
+  connect.onclick = guard(() => openPlugin(slug));
+  row.append(label,connect);
+  $('appList').append(row);
+  appInputs.set(slug,input);
+}
+$('directory').onclick = guard(() => openPlugin());
+$('apps').onclick = () => {
+  if (busy || key || guide) return;
+  for (const [slug,input] of appInputs) input.checked = chosen.includes(slug);
+  $('appPicker').showModal();
+};
+$('useApps').onclick = () => {
+  chosen = [...appInputs].filter(([,input]) => input.checked).map(([slug]) => slug);
+  $('appPicker').close();
+  if (chosen.length) {
+    reading++;
+    if (autoAttached) detach();
+    status('ChatGPT will be asked to use these apps. Attach page text separately if needed.');
+  } else status();
+  render();
+  question.focus();
+};
+$('fullChat').onclick = guard(async () => {
+  $('appPicker').close();
+  if (!browser) return window.open(chat, '_blank', 'noopener');
+  const version = epoch;
+  busy = true;
+  render();
+  try {
+    if (partner) await browser.tabs.update(partner, {active:true});
+    else await companion(version);
+    if (epoch === version) setPageTools(false);
+  } finally {
+    if (epoch === version) { busy = false; render(); }
+  }
+});
+
 // ChatGPT handles authentication in a normal, first-party window in this
 // profile. The panel never needs to read login state, tokens or cookies.
 $('account').onclick = $('login').onclick = guard(async () => {
@@ -568,6 +645,7 @@ async function webReply(text, version) {
     if (!valid()) return;
     if (result === 'draft' || result === 'image') {
       question.value = '';
+      chosen = [];
       detach(true);
       status(guide ? 'Send in ChatGPT. When the plan is ready, choose Review steps to load it.' :
         result === 'draft' ? 'Review and send in ChatGPT.' :
@@ -581,7 +659,7 @@ async function webReply(text, version) {
     }
     return;
   }
-  const plan = handoff(text, guide?.labels || excerpt.value, image);
+  const plan = handoff(text, guide?.labels || excerpt.value || chosen.length, image);
   if (plan.copy === 'image') {
     await navigator.clipboard.write([new ClipboardItem({'image/png':png(image)})]);
   } else if (plan.copy === 'text') {
@@ -665,7 +743,8 @@ $('apply').onclick = async () => {
     }
     if (next !== key && (history.length || partner || guide)) clear();
     sharing = {autoPage:$('autoPage').checked, drafts:$('drafts').checked};
-    if (!sharing.autoPage && collapsed) detach();
+    if (next) chosen = [];
+    if (!sharing.autoPage && autoAttached) detach();
     if (!sharing.drafts && granted) {
       await browser.permissions.remove(chatAccess);
       granted = false;
@@ -696,7 +775,8 @@ async function take() {
   }
   const sameTab = sourceTab === job.tabId;
   sourceTab = job.tabId;
-  if (sameTab && !job.fromHome && job.task === 'ask' && !job.selection && (busy || question.value || image)) {
+  if (sameTab && !job.fromHome && job.task === 'ask' && !job.selection &&
+      (busy || question.value || image || chosen.length || guide || editTarget)) {
     question.focus();
     return;
   }

@@ -7,7 +7,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {
   destination, webAddress, handoff, promptText, pixels, requestBody, answerText, openBeside,
-  searchEngine, chatAccess, signIn
+  searchEngine, chatAccess, signIn, apps, withApps
 } from '../../chromium/chrome/browser/resources/helium_assistant/core.js';
 import {
   chatPath, transfer, fillComposer, readContext, replaceSelection, selectedReply
@@ -46,6 +46,19 @@ test('the two search surfaces use the same three shortcuts and exact encoding', 
       assert.deepEqual([...url.searchParams], [['q', text]]);
     }
   }
+});
+
+test('connected apps are requested by name only, without Google permissions or query URLs', () => {
+  const question = 'Which files did I share?';
+  assert.equal(withApps(question,[]),question);
+  assert.equal(withApps(question,['invalid']),question);
+  const multi = withApps(question,['gmail','google-drive']);
+  assert.ok(multi.includes('Gmail and Google Drive'));
+  assert.ok(multi.endsWith(question));
+  assert.ok(!multi.includes('Calendar'));
+  assert.deepEqual(apps.map(app=>app.slug),['gmail','google-drive','google-calendar']);
+  assert.equal(handoff(multi,2).copy,'text');
+  assert.deepEqual(manifest.optional_host_permissions,['https://chatgpt.com/*','https://api.openai.com/*']);
 });
 
 test('the new tab keeps web addresses intact and rejects sensitive or unsafe inputs', () => {

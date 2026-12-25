@@ -1,7 +1,11 @@
-Windows x64 build request 3
+Windows x64 build request 4
 
 To start a clean build, increment the request number in this file on
 perplexity-search. Check for an existing run before doing this.
+
+If a new revision must replace a build already in preparation, start the
+commit subject with "[replace-build] " to cancel that run when the new
+one starts. Otherwise the new build waits for the current one to finish.
 
 For a failed job, use Re-run failed jobs on the existing run while its
 checkpoints are available. Re-running the whole workflow starts over.

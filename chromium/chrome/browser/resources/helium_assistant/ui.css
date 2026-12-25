@@ -188,6 +188,17 @@ dialog textarea { resize:vertical; color:var(--ink); background:var(--paper); pa
 #excerpt { font-size:12px; width:100%; padding:8px; color:var(--muted); background:var(--paper); border:1px solid var(--line); resize:vertical; border-radius:9px; max-height:26vh; }
 #copyQuestion { display:flex; margin:5px auto 0; padding:4px 9px; }
 #ask { padding:9px; border-radius:14px; }
+#sources { align-items:flex-start; margin-bottom:3px; }
+#apps, #appTags button { font-size:12px; gap:4px; padding:4px 8px; border-radius:16px; color:var(--muted); }
+#apps { border:1px solid var(--line); flex:none; }
+#appTags { display:flex; flex-wrap:wrap; gap:3px; }
+#appTags button { background:var(--tint); color:var(--accent); }
+#sources svg { width:14px; height:14px; }
+#appList .row { justify-content:space-between; border-bottom:1px solid var(--line); }
+#appList .check { flex:1; margin:0; padding:12px 0; cursor:pointer; }
+#appList .quiet { color:var(--accent); font-size:12px; padding:6px; }
+#directory { margin-top:9px; }
+#appPicker .row { flex-wrap:wrap; }
 #question { display:block; resize:none; field-sizing:content; min-height:60px; max-height:28vh; padding:4px 6px 10px; font-size:15px; line-height:1.45; }
 #ask .row { gap:1px; }
 #submit { padding:8px 12px; gap:5px; }

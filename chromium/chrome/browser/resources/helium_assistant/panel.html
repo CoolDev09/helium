@@ -42,6 +42,10 @@
       <img id="preview" alt="Image to share" hidden>
     </div>
     <form class="composer" id="ask">
+      <div class="row" id="sources">
+        <button type="button" id="apps" title="Use your ChatGPT apps" aria-haspopup="dialog"><i data-icon="plus"></i>Apps</button>
+        <div id="appTags"></div>
+      </div>
       <textarea id="question" rows="2" placeholder="Ask ChatGPT anything" aria-label="Question for ChatGPT"></textarea>
       <div class="row">
         <button class="icon" id="attachPage" type="button" title="Attach selected text or page" aria-label="Attach selected text or page"><i data-icon="page"></i></button>
@@ -55,6 +59,14 @@
     <button class="quiet" id="copyQuestion" hidden>Copy question</button>
     <p id="notice"></p>
   </section>
+  <dialog id="appPicker" aria-labelledby="appTitle">
+    <div class="row"><h2 id="appTitle">ChatGPT apps</h2><button class="close icon" aria-label="Close"><i data-icon="x"></i></button></div>
+    <p>Choose which apps to ask ChatGPT to use for this question. Connect accounts on ChatGPT.</p>
+    <div id="appList"></div>
+    <button id="directory" class="quiet"><i data-icon="globe"></i>Browse all apps</button>
+    <p>For other apps, use @ or the + menu in your signed-in chat. Your workspace controls what’s available.</p>
+    <div class="row"><button class="quiet" id="fullChat">Open ChatGPT</button><button class="primary" id="useApps">Done</button></div>
+  </dialog>
   <dialog id="options" aria-labelledby="optionsTitle">
     <div class="row"><h2 id="optionsTitle">Answers</h2><button class="close icon" aria-label="Close"><i data-icon="x"></i></button></div>
     <label>Open replies in<select id="reply"><option value="web">ChatGPT beside this tab</option><option value="inline">This panel · OpenAI API</option></select></label>
@@ -66,7 +78,7 @@
     </section>
     <label class="check"><input type="checkbox" id="autoPage"> Include page text when I open the assistant</label>
     <section id="credentials" hidden>
-      <p>Inline replies use GPT-5 mini. OpenAI API usage is billed separately from ChatGPT. Your key stays in this panel’s memory until you close it.</p>
+      <p>Use ChatGPT beside this tab for connected apps. Inline replies use GPT-5 mini with separate OpenAI API billing. Your key stays in this panel’s memory until you close it.</p>
       <label>OpenAI API key<input id="key" type="password" spellcheck="false" autocomplete="off" placeholder="sk-…"></label>
     </section>
     <p id="settingsError" role="alert"></p>
