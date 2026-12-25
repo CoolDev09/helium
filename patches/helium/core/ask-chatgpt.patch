@@ -74,7 +74,7 @@
  
 --- a/chrome/browser/resources/component_extension_resources.grd
 +++ b/chrome/browser/resources/component_extension_resources.grd
-@@ -12,6 +12,18 @@
+@@ -12,6 +12,22 @@
    </outputs>
    <release seq="1">
      <includes>
@@ -84,6 +84,10 @@
 +      <include name="IDR_HELIUM_ASSISTANT_CORE_JS" file="helium_assistant/core.js" type="BINDATA" />
 +      <include name="IDR_HELIUM_ASSISTANT_BRIDGE_JS" file="helium_assistant/bridge.js" type="BINDATA" />
 +      <include name="IDR_HELIUM_ASSISTANT_GUIDE_JS" file="helium_assistant/guide.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_CAPTURE_JS" file="helium_assistant/capture.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_PROVIDERS_JS" file="helium_assistant/providers.js" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_SNIP_HTML" file="helium_assistant/snip.html" type="BINDATA" />
++      <include name="IDR_HELIUM_ASSISTANT_SNIP_JS" file="helium_assistant/snip.js" type="BINDATA" />
 +      <include name="IDR_HELIUM_ASSISTANT_UI_CSS" file="helium_assistant/ui.css" type="BINDATA" />
 +      <include name="IDR_HELIUM_ASSISTANT_WORKER_JS" file="helium_assistant/worker.js" type="BINDATA" />
 +      <include name="IDR_HELIUM_ASSISTANT_UI_JS" file="helium_assistant/ui.js" type="BINDATA" />

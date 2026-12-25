@@ -15,6 +15,8 @@ import {
 import {
   describeControls, guidePrompt, parsePlan, runControl
 } from '../../chromium/chrome/browser/resources/helium_assistant/guide.js';
+import {accessFor,providers,providerStep,runShot} from '../../chromium/chrome/browser/resources/helium_assistant/providers.js';
+import {claimShot} from '../../chromium/chrome/browser/resources/helium_assistant/capture.js';
 
 const root = new URL('../../', import.meta.url);
 const dir = 'chromium/chrome/browser/resources/helium_assistant/';
@@ -48,7 +50,7 @@ test('the two search surfaces use the same three shortcuts and exact encoding', 
   }
 });
 
-test('connected apps are requested by name only, without Google permissions or query URLs', () => {
+test('connected apps are requested by name without Gmail, Drive or Calendar permissions', () => {
   const question = 'Which files did I share?';
   assert.equal(withApps(question,[]),question);
   assert.equal(withApps(question,['invalid']),question);
@@ -58,7 +60,7 @@ test('connected apps are requested by name only, without Google permissions or q
   assert.ok(!multi.includes('Calendar'));
   assert.deepEqual(apps.map(app=>app.slug),['gmail','google-drive','google-calendar']);
   assert.equal(handoff(multi,2).copy,'text');
-  assert.deepEqual(manifest.optional_host_permissions,['https://chatgpt.com/*','https://api.openai.com/*']);
+  assert.ok(!manifest.optional_host_permissions.some(p=>/mail\.|drive\.|calendar\.|googleapis/.test(p)));
 });
 
 test('the new tab keeps web addresses intact and rejects sensitive or unsafe inputs', () => {
@@ -144,7 +146,9 @@ test('component identity, resources and permissions agree with the browser', () 
   assert.deepEqual(manifest.permissions.sort(),['activeTab','contextMenus','scripting','sidePanel','storage']);
   assert.equal(manifest.host_permissions,undefined);
   assert.equal(manifest.content_scripts,undefined);
-  assert.deepEqual(manifest.optional_host_permissions,['https://chatgpt.com/*','https://api.openai.com/*']);
+  assert.deepEqual(manifest.optional_host_permissions,[
+    ...accessFor('google').origins,...accessFor('perplexity').origins,...chatAccess.origins,'https://api.openai.com/*']);
+  assert.deepEqual(manifest.web_accessible_resources[0].resources,['snip.html']);
   assert.deepEqual(chatAccess.origins,['https://chatgpt.com/*']);
   assert.equal(signIn,'https://chatgpt.com/auth/login');
   assert.equal(read('patches/series').split('\n').filter(x=>x==='helium/core/ask-chatgpt.patch').length,1);
@@ -152,7 +156,7 @@ test('component identity, resources and permissions agree with the browser', () 
 
 test('page controls, icons and local scripts all resolve', () => {
   const icons = read(dir+'ui.js');
-  for (const page of ['home','panel']) {
+  for (const page of ['home','panel','snip']) {
     const html = read(dir+page+'.html');
     const js = read(dir+page+'.js');
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
@@ -168,14 +172,16 @@ test('worker ignores private tabs and foreign messages, delivering jobs once per
   const event = () => ({addListener(fn) { this.trigger=fn; }});
   const opened = [];
   const getURL = path => 'chrome-extension://test/'+path;
-  const runtime = {onMessage:event(),onStartup:event(),onInstalled:event(),getURL,async sendMessage(){}};
+  const runtime = {onMessage:event(),onConnect:event(),onStartup:event(),onInstalled:event(),getURL,async sendMessage(){}};
+  const captures = [];
   globalThis.chrome = {runtime, contextMenus:{onClicked:event()}, commands:{onCommand:event()},
+    scripting:{async executeScript(args){ captures.push(args); return [{result:null}]; }},
     action:{onClicked:event()}, sidePanel:{async open({windowId}){opened.push(windowId);}}};
   t.after(()=>delete globalThis.chrome);
   const timers = [];
   t.mock.method(globalThis,'setTimeout',fn=>{timers.push(fn);});
   await import(new URL(dir+'worker.js',root));
-  const tab = {id:8,windowId:4};
+  const tab = {id:8,windowId:4,url:'https://example.org/'};
   const take = (windowId,url=getURL('panel.html')) => {
     let result;
     runtime.onMessage.trigger({type:'take',windowId},{url},value=>{result=value;});
@@ -186,7 +192,12 @@ test('worker ignores private tabs and foreign messages, delivering jobs once per
   chrome.commands.onCommand.trigger('select-area',tab);
   assert.equal(take(4,'https://example.org/'),undefined);
   assert.equal(take(5),null);
-  assert.equal(take(4).task,'capture');
+  assert.equal(captures[0].func.name,'selectArea');
+  assert.equal(captures[0].target.tabId,tab.id);
+  assert.equal(take(4),null);
+  chrome.contextMenus.onClicked.trigger({menuItemId:'capture'},tab);
+  assert.equal(captures.length,2);
+  assert.equal(claimShot({url:getURL('snip.html')+'?id=bad',tab,frameId:2}),null);
   assert.equal(take(4),null);
   chrome.contextMenus.onClicked.trigger({menuItemId:'study',selectionText:'x'.repeat(17000)},tab);
   const job = take(4);
@@ -200,7 +211,7 @@ test('worker ignores private tabs and foreign messages, delivering jobs once per
   assert.equal(take(4),null);
   chrome.commands.onCommand.trigger('rewrite',tab);
   assert.equal(take(4).task,'rewrite');
-  assert.deepEqual(opened,[4,4,4,4,4]);
+  assert.deepEqual(opened,[4,4,4,4]);
 });
 
 test('only an active first-party ChatGPT composer in this window can receive drafts', async () => {
@@ -311,5 +322,42 @@ test('invented targets, arbitrary commands, cross-page plans and partial plans a
     plan([null]),plan([open,{}]),plan([{action:'expand',id:55}]),plan([{action:'find',text:'abc'},{action:'delete'}]),
     plan(Array(6).fill({action:'scroll',direction:'up'}))]) {
     assert.throws(()=>parsePlan(invalid,'7af',items), /plan|supported action/);
+  }
+});
+
+test('only the chosen screenshot destination can request site access', async () => {
+  assert.deepEqual(accessFor('google').origins,['https://www.google.com/*','https://lens.google.com/*']);
+  assert.deepEqual(accessFor('perplexity').origins,['https://www.perplexity.ai/*']);
+  assert.deepEqual(accessFor('chatgpt'),chatAccess);
+  assert.throws(()=>accessFor('constructor'));
+  for (const id of Object.keys(providers)) {
+    const denied={permissions:{async request(spec){assert.deepEqual(spec,accessFor(id));return false;}}};
+    await assert.rejects(runShot(denied,{id:1},id,'private',{},()=>{}),/declined/);
+  }
+});
+
+test('screenshot tab stays in the background and a redirected or active destination receives nothing', async () => {
+  for (const id of Object.keys(providers)) {
+    const shot={id:1,windowId:2,image:'data:image/png;base64,AAA='};
+    const fixture = {
+      permissions:{request:async()=>true}, storage:{local:{set:async data=>assert.deepEqual(data,{shotProvider:id})}},
+      tabs:{
+        async create(opts){assert.deepEqual(opts,{url:providers[id].url,windowId:2,active:false});return {id:3};},
+        async get(tabId){return {id:tabId,windowId:2,active:tabId===1,url:'https://example.org/'};}
+      }
+    };
+    await assert.rejects(runShot(fixture,shot,id,'private',{},()=>{}),/Sign in/);
+    fixture.tabs.get=async tabId=>({id:tabId,windowId:2,active:true,url:providers[id].url});
+    await assert.rejects(runShot(fixture,shot,id,'private',{},()=>{}),/in use/);
+  }
+});
+
+test('the image bridge fails closed for login pages, wrong origins and existing chats', t=>{
+  globalThis.document={visibilityState:'hidden'};
+  t.after(()=>{delete globalThis.location; delete globalThis.document;});
+  for(const url of ['https://chatgpt.com/auth/login','https://chatgpt.com.evil.example/','https://chatgpt.com/c/existing']) {
+    globalThis.location=new URL(url);
+    globalThis.document.querySelectorAll=()=>[];
+    assert.ok(providerStep('chatgpt','attach','nonce','prompt','data:image/png;base64,AAA=').error);
   }
 });

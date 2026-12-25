@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ask about screenshot</title>
+  <link rel="stylesheet" href="ui.css">
+  <script type="module" src="snip.js"></script>
+</head>
+<body class="snip">
+  <main id="card">
+    <div class="row shot-head">
+      <button class="thumb" id="zoom" title="Preview screenshot" aria-expanded="false" aria-controls="large"><img id="crop" alt="Selected region"></button>
+      <div><h1>Ask about this</h1><span id="scope">Only this crop and your question</span></div>
+      <button id="dismiss" class="icon" aria-label="Close" title="Close (Esc)"><i data-icon="x"></i></button>
+    </div>
+    <img id="large" alt="Preview of your screenshot" hidden>
+    <form id="askShot">
+      <textarea id="queryShot" rows="1" maxlength="2000" aria-label="Question about screenshot" placeholder="Explain this screenshot…" disabled></textarea>
+      <div class="row choices">
+        <div role="group" aria-label="Choose a service" id="providers">
+          <button type="button" data-provider="google" aria-pressed="false" title="Google Lens">Google</button>
+          <button type="button" data-provider="chatgpt" aria-pressed="true">ChatGPT</button>
+          <button type="button" data-provider="perplexity" aria-pressed="false">Perplexity</button>
+        </div>
+        <button id="sendShot" class="send" title="Ask (Enter)" aria-label="Ask" disabled><i data-icon="arrow"></i></button>
+      </div>
+    </form>
+    <section id="result" hidden>
+      <div class="row">
+        <strong id="by"></strong>
+        <button id="copyAnswer" class="quiet" hidden>Copy</button>
+        <button id="view" class="quiet" hidden>View tab</button>
+      </div>
+      <div id="progress" role="status"></div>
+      <div id="answer" tabindex="0" hidden></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -3,6 +3,7 @@
 
 export const $ = id => document.getElementById(id);
 const paths = {
+  stop: 'M6 6h12v12H6z',
   chat: 'M20.5 11.5a8.5 8.5 0 0 1-12.2 7.7L3 21l1.7-5.3a8.5 8.5 0 1 1 15.8-4.2ZM8 12h.1m3.8 0h.1m3.8 0h.1',
   arrow: 'M12 20V4m-7 7 7-7 7 7',
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',

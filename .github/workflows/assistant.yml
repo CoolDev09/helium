@@ -18,7 +18,7 @@ jobs:
   assistant:
     if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       SOURCE_DIR: chromium/chrome/browser/resources/helium_assistant
     steps:
@@ -44,6 +44,17 @@ jobs:
           echo "$result"
           echo "$result" >> "$GITHUB_STEP_SUMMARY"
           [[ "$result" == *" PASS "* ]]
+      - name: Run the extension against isolated screenshot fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SOURCE_DIR="$GITHUB_WORKSPACE/$SOURCE_DIR"
+          mkdir "$RUNNER_TEMP/shot-test"
+          cp devutils/tests/helium_assistant.integration.mjs "$RUNNER_TEMP/shot-test/"
+          cd "$RUNNER_TEMP/shot-test"
+          npm install --ignore-scripts --no-fund --no-audit --save-exact playwright@1.56.1
+          ./node_modules/.bin/playwright install chromium
+          xvfb-run -a node helium_assistant.integration.mjs
       - name: Prepare unpacked assistant without the built-in extension ID
         shell: bash
         run: |

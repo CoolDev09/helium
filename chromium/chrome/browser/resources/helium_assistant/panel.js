@@ -2,7 +2,7 @@
 // Distributed under the terms of the GPL-3.0 license.
 
 import {
-  api, grants, chat, chatAccess, signIn, apps, withApps, effects, pixels, requestBody,
+  api, grants, chat, chatAccess, signIn, apps, withApps, effects, requestBody,
   answerText, handoff, promptText, openBeside
 } from './core.js';
 import {readContext, replaceSelection, selectedReply, chatPath, transfer} from './bridge.js';
@@ -246,60 +246,16 @@ $('replace').onclick = async () => {
   } finally { $('replace').disabled = false; }
 };
 
-// Use the top layer so sticky headers and embedded frames cannot obscure the picker.
-function selectArea() {
-  return new Promise(resolve => {
-    const dialog = document.createElement('dialog');
-    const box = document.createElement('div');
-    const hint = document.createElement('div');
-    dialog.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;padding:0;margin:0;border:0;background:transparent;cursor:crosshair;touch-action:none;user-select:none;overflow:hidden;color-scheme:light;';
-    box.style.cssText = 'position:absolute;display:none;pointer-events:none;outline:2px solid #9ae5d2;box-shadow:0 0 0 100vmax #11171677;border-radius:4px;';
-    hint.style.cssText = 'position:absolute;left:50%;top:22px;translate:-50%;padding:10px 18px;font:14px system-ui;border-radius:30px;background:#1b1e1d;color:#fff;pointer-events:none;';
-    hint.textContent = 'Drag to select  ·  Esc to cancel';
-    dialog.append(box, hint);
-    document.documentElement.append(dialog);
-    let start, timer, done = false;
-    const rect = e => ({x: Math.min(e.clientX, start[0]), y: Math.min(e.clientY, start[1]),
-      w: Math.abs(e.clientX - start[0]), h: Math.abs(e.clientY - start[1]), vw: innerWidth, vh: innerHeight});
-    const finish = value => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      window.removeEventListener('blur', cancel);
-      window.removeEventListener('resize', cancel);
-      dialog.remove();
-      if (value) requestAnimationFrame(() => requestAnimationFrame(() => resolve(value)));
-      else resolve(null);
-    };
-    function cancel() { finish(null); }
-    dialog.oncancel = cancel;
-    dialog.onpointercancel = cancel;
-    dialog.onpointerdown = e => {
-      if (!e.isTrusted || !e.isPrimary) return;
-      if (e.button !== 0) return cancel();
-      start = [e.clientX, e.clientY];
-      dialog.setPointerCapture(e.pointerId);
-      hint.hidden = true;
-    };
-    dialog.onpointermove = e => {
-      if (!e.isTrusted || !e.isPrimary || !start) return;
-      const r = rect(e);
-      Object.assign(box.style, {display: 'block', left: r.x + 'px', top: r.y + 'px',
-        width: r.w + 'px', height: r.h + 'px'});
-    };
-    dialog.onpointerup = e => { if (e.isTrusted && e.isPrimary && start) finish(rect(e)); };
-    timer = setTimeout(cancel, 45000);
-    dialog.showModal();
-    window.addEventListener('blur', cancel, {once:true});
-    window.addEventListener('resize', cancel, {once:true});
-  });
+async function capture() {
+  const tab = await active(true);
+  const result = await browser.runtime.sendMessage({type:'capture', tabId:tab.id, windowId:here});
+  if (result?.error) throw new Error(result.error);
 }
 
-async function prepareImage(blob, region, version) {
+async function prepareImage(blob, version) {
   const bitmap = await createImageBitmap(blob);
   try {
-    const area = region ? pixels(region, bitmap.width, bitmap.height) : [0,0,bitmap.width,bitmap.height];
-    if (!area) throw new Error('Select a larger area.');
+    const area = [0,0,bitmap.width,bitmap.height];
     const ratio = Math.min(1, 1600 / Math.max(area[2], area[3]));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(area[2] * ratio));
@@ -309,7 +265,7 @@ async function prepareImage(blob, region, version) {
     detach();
     image = canvas.toDataURL('image/png');
     $('preview').src = image;
-    $('sourceLabel').textContent = region ? 'Screen selection' : 'Image';
+    $('sourceLabel').textContent = 'Image';
     if (!question.value.trim()) question.value = defaultImage;
     status();
     render();
@@ -319,24 +275,8 @@ async function prepareImage(blob, region, version) {
   }
 }
 
-async function capture() {
-  const version = epoch;
-  const tab = await active(true);
-  if (version !== epoch) return;
-  status('Drag over the page. Press Esc to cancel.');
-  const [result] = await browser.scripting.executeScript({target: {tabId: tab.id}, func: selectArea});
-  const region = result?.result;
-  if (!region || region.w < 4 || region.h < 4 || version !== epoch) { status(); return; }
-  await verify(tab);
-  const url = await browser.tabs.captureVisibleTab(here, {format: 'png'});
-  await verify(tab);
-  // Decode locally without fetching the data URL or writing the screenshot to storage.
-  await prepareImage(png(url), region, version);
-}
 function png(uri) {
-  const base64 = uri.split(',')[1];
-  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(base64) :
-    Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
+  const bytes = Uint8Array.from(atob(uri.split(',')[1]), ch => ch.charCodeAt(0));
   return new Blob([bytes], {type:'image/png'});
 }
 
@@ -355,7 +295,7 @@ const addImage = guard(async file => {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 20000000) {
     throw new Error('Choose a PNG, JPEG or WebP up to 20 MB.');
   }
-  await prepareImage(file, null, epoch);
+  await prepareImage(file, epoch);
 });
 $('file').onchange = () => {
   const file = $('file').files[0];

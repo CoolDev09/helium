@@ -47,7 +47,7 @@ between dark, light and system colors, change backgrounds or hide shortcuts.
 | --- | --- |
 | Open ChatGPT | Click the speech bubble in the toolbar or press **Alt+Shift+A**. |
 | Use connected apps | Choose **Apps** in the composer and select Gmail, Google Drive or Google Calendar. **Manage** opens the corresponding ChatGPT connection page. |
-| Ask about a region | On a regular web page press **Alt+Shift+S**, then drag. Escape cancels. Review the cropped image in the sidebar. |
+| Ask about a screenshot | On a regular web page press **Alt+Shift+S** and drag. Type a question in the floating card, choose Google, ChatGPT or Perplexity and press Enter. Escape cancels. |
 | Analyze a saved image | Paste or drop it into the sidebar composer, or use the picture button. |
 | Ask about text | Select a passage and right-click it. Choose Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
 | Summarize a page | Open the panel from the toolbar and choose Summarize. Review or edit the excerpt before sending. |
@@ -108,7 +108,16 @@ Page tools use temporary active-tab access on HTTP and HTTPS pages. After
 navigating, click the toolbar button again if access has expired. Page
 excerpts are limited to 16,000 characters. Screen capture briefly uses the
 visible tab to crop locally. Only the crop is attached. The longest edge is
-limited to 1,600 pixels. Nothing is sent to ChatGPT when you select a region.
+limited to 1,600 pixels. Selecting a region keeps it local. Expand the
+thumbnail to check the crop. **Ask** shares only the crop and your question
+with the selected service. The extension requests optional site permission
+and uses the ordinary web interface in a new background tab in this profile.
+No API key is needed. Google Lens returns search snippets or matching result
+titles. ChatGPT and Perplexity return answer text. Account limits, site changes
+or sign-in prompts can interrupt this. **View tab** opens the source if needed.
+Closing the card closes its untouched background tab. Stopping a request
+cannot retract an upload or delete a conversation already on the service.
+The last service choice is remembered locally.
 Private windows are excluded. Disable **Ask ChatGPT for Helium** on the
 extensions page to turn off the assistant and its new tab page.
 
