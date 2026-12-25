@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Ask ChatGPT for Helium",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Helium fork contributors, under the terms of the GPL-3.0 license.",
-  "description": "Search with Perplexity or Google, then ask ChatGPT about text and images beside your page.",
+  "description": "Search with Perplexity, Google or ChatGPT. Ask about a page, edit a selection or share a screen region with ChatGPT.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2WDnSFtP2Ha/Az9TiVSAFAGYCJY3v4fjlv+TiBsqeG4zPUbufZmtf81eabJ35QOYAd42bYxJVZANKN/c4h7dfqlEu8Bpi/KqnmpE8CfxxKDKxucRCQR85vI3jvxtjE3GBgNVtEojFLffnBs3XqsMnhh32GIBtTwW3vACOoC/0hwT/TdJCEy8jQT54MGKAjXTEMYGS82PwFQtiKBdc6a2Jqvh2sLZhboHa3RY5618Ijr9AjXMTjpXiULkhNYelin/UVI8oUyg3jitSNxD94Rm9pLyzxbJotQvhxhU+wUWAeucWbfFmN/JFOac4SQkTjlygeH/zybL6YzKdZDJLht5VwIDAQAB",
   "minimum_chrome_version": "137",
   "incognito": "not_allowed",
@@ -28,6 +28,7 @@
     "storage"
   ],
   "optional_host_permissions": [
+    "https://chatgpt.com/*",
     "https://api.openai.com/*"
   ],
   "commands": {
@@ -36,6 +37,12 @@
         "default": "Alt+Shift+A"
       },
       "description": "Open Ask ChatGPT"
+    },
+    "rewrite": {
+      "suggested_key": {
+        "default": "Alt+Shift+W"
+      },
+      "description": "Rewrite selected text with ChatGPT"
     },
     "select-area": {
       "suggested_key": {

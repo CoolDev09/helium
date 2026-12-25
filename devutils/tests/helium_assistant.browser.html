@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Copyright 2026 Helium fork contributors. GPL-3.0. Run beside the
+     unpacked assistant on a loopback HTTP server in a fresh Chrome profile. -->
+<meta charset="utf-8">
+<title>Helium assistant browser checks</title>
+<output>waiting</output>
+<main>
+<a id=anchor href="/page">Read more</a><a href="javascript:void(0)">Js</a>
+<input id=search type=search placeholder="Search"><input type=password placeholder="Password">
+<input type=text autocomplete=cc-number placeholder="Credit"><input value="existing" placeholder="Saved">
+<button type=submit>Send</button>
+<details><summary>More info</summary>Inside</details>
+<textarea id=area>hello world</textarea>
+<div id=editor contenteditable>an old sentence</div>
+</main>
+<script type=module>
+import {readContext,replaceSelection} from './bridge.js';
+import {listControls,runControl} from './guide.js';
+const out = document.querySelector('output'), mark=m=>out.textContent+=String(m).replace(/\s+/g,' ')+' ';
+out.textContent='';
+const check=(test,msg)=>{if(!test)throw Error(msg);mark(msg)};
+window.onerror=(e,b,l)=>mark('err '+e+' '+l);
+try {
+const inputs = listControls('ok');
+check(inputs.length===3,'inventory '+inputs.map(x=>x.label).join(','));
+for (const expected of inputs) {
+ const step={action:expected.action,id:expected.id,text:'typed'};
+ check(!runControl('stale',step,expected),'stale blocked');
+ if(step.action==='open'){
+   document.querySelector('#anchor').href='/other';
+   check(!runControl('ok',step,expected),'changed link blocked');
+ }else check(runControl('ok',step,expected),'approved '+step.action);
+}
+check(document.querySelector('#search').value==='typed','filled');
+check(document.querySelector('details').open,'expanded');
+const area=document.getElementById('area');
+area.focus(); area.setSelectionRange(6,11);
+const selected=readContext('edit',true);
+check(selected.edit && selected.text==='world','textarea');
+area.blur();
+check(replaceSelection('edit','planet') && area.value==='hello planet','replaced');
+document.execCommand('undo');
+check(area.value==='hello world','undo');
+const el=document.querySelector('#editor');
+el.focus(); window.getSelection().setBaseAndExtent(el.firstChild,3,el.firstChild,6);
+const rich=readContext('rich',true);
+el.blur();
+check(rich.edit && replaceSelection('rich','updated') && el.textContent==='an updated sentence','rich edit');
+for(const [url,width] of [['panel.html',340],['home.html',600],['home.html',360]]){
+ const frame=document.createElement('iframe');frame.width=width;frame.height=720;frame.src=url;
+ const ready=new Promise(resolve=>frame.onload=resolve);
+ document.body.append(frame);await ready;
+ const d=frame.contentDocument;
+ check(d.body.scrollWidth<=width,'width '+width);
+ if(url.startsWith('panel')){
+  check(d.querySelectorAll('#tasks button').length===6,'actions');
+  d.getElementById('mode').click();
+  check(d.getElementById('options').open,'prefs');
+  d.getElementById('options').close();
+ } else check(d.getElementById('query').onkeydown,'keys');
+}
+mark('PASS');
+} catch(e) {mark('FAILED '+e.stack)}
+</script>

@@ -99,6 +99,7 @@ kbd { font: inherit; font-size: 12px; color: var(--muted); }
 .hint { margin-left:auto; color:var(--muted); gap:4px; padding:5px 8px; font-size:12px; font-weight:400; }
 .hint kbd, .scan kbd { background: var(--paper); border:1px solid var(--line); padding: 1px 5px; border-radius:5px; }
 .hint kbd:last-child { margin-right:4px; }
+#chatgpt { margin-left:0; }
 .send { height:34px; width:34px; border-radius:50%; padding:0; margin-left:3px; }
 .send svg { width:21px; height:21px; stroke-width:2; }
 .tools { flex-wrap:wrap; justify-content:center; gap:4px; margin-top:14px; }
@@ -154,7 +155,34 @@ dialog p { color: var(--muted); font-size:13px; margin:12px 0 18px; }
 #dock.target .composer { background:var(--tint); border-color:var(--accent); }
 .panel #status { margin:0 4px 9px; }
 #attachment { margin-bottom:8px; border:1px solid var(--line); border-radius:15px; padding:4px 9px 9px; background:var(--surface); }
-#sourceLabel { font-size:12px; font-weight:550; }
+#login, #account, #review, #useReply { color:var(--accent); background:var(--tint); border-radius:20px; }
+#login { padding:5px 11px; white-space:nowrap; }
+#guide { background:transparent; border-color:var(--line); color:var(--ink); justify-content:flex-start; }
+#guide:hover { background:var(--hover); }
+#guideBar { margin-bottom:7px; justify-content:space-between; }
+#plan { color:var(--accent); background:var(--tint); }
+#site,#number { margin:6px 0 12px; }
+#steps { overflow-wrap:anywhere; }
+#detail { margin-top:8px; padding:12px; white-space:pre-wrap; border-radius:10px; background:var(--paper); }
+#stepError { color:var(--accent); margin-bottom:0; }
+#stepError:empty { display:none; }
+#stepView .row, #importPlan .row { flex-wrap:wrap; }
+#login:hover, #account:hover, #review:hover, #useReply:hover { color:var(--ink); }
+#expand { padding:5px; max-width:calc(100% - 32px); font-size:12px; font-weight:550; }
+#expand svg { color:var(--accent); width:15px; height:15px; }
+#expand[aria-expanded="true"] svg:last-child { transform:rotate(180deg); }
+#sourceLabel { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#attachment:has(#excerpt[hidden]):has(#preview[hidden]) { padding-bottom:4px; }
+#attachment:has(#preview:not([hidden])) #expand svg { display:none; }
+#follow { flex-wrap:wrap; margin-bottom:6px; gap:2px; }
+#follow .quiet { padding:5px 8px; font-size:12px; }
+#review { margin-left:auto; }
+#copyDraft { display:flex; margin:4px auto; font-size:12px; padding:4px 10px; }
+dialog .check { display:flex; align-items:center; gap:7px; }
+dialog textarea { resize:vertical; color:var(--ink); background:var(--paper); padding:10px; border:1px solid var(--line); border-radius:9px; width:100%; }
+#original { color:var(--muted); }
+#editError { color:var(--accent); }
+#edit .quiet.close { margin-left:0; }
 #detach { margin-left:auto; padding:5px; }
 #preview { width:100%; max-height:22vh; object-fit:contain; display:block; border-radius:8px; background:var(--hover); }
 #excerpt { font-size:12px; width:100%; padding:8px; color:var(--muted); background:var(--paper); border:1px solid var(--line); resize:vertical; border-radius:9px; max-height:26vh; }
@@ -164,16 +192,23 @@ dialog p { color: var(--muted); font-size:13px; margin:12px 0 18px; }
 #ask .row { gap:1px; }
 #submit { padding:8px 12px; gap:5px; }
 #notice { color:var(--muted); font-size:11.5px; text-align:center; margin:9px 6px 0; }
+@media(max-width:565px) {
+  .hint kbd { display:none; }
+}
 @media(max-width:510px) {
   .home header { padding:16px; }
   .home footer { padding:10px; }
   .home main { width:calc(100% - 28px); }
   .home h1 { margin-bottom:24px; }
   #query { font-size:16px; }
-  .hint kbd { display:none; }
+  .home .row { flex-wrap:wrap; gap:2px; }
+  .home .row .hint, .home .row .engine { padding-inline:5px; }
   .tools { max-width:320px; margin:16px auto 0; }
 }
 @media(max-width:335px) {
+  .home .engine svg, #mode svg:first-child { display:none; }
+  .home .row button { font-size:11px; }
+  #login { font-size:12px; padding-inline:6px; }
   .panel { padding:8px; }
   #tasks { grid-template-columns:1fr; }
   #submit svg,.scan kbd { display:none; }

@@ -35,6 +35,7 @@ chrome.action.onClicked.addListener(tab => openPanel(tab));
 const {commands} = chrome;
 commands.onCommand.addListener((name, tab) => {
   if (name === 'select-area') openPanel(tab, 'capture');
+  if (name === 'rewrite') openPanel(tab, 'rewrite');
 });
 
 function icon() {

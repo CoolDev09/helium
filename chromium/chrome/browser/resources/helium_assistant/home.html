@@ -16,10 +16,11 @@
   <main>
     <h1>Where to next?</h1>
     <form id="search" class="composer">
-      <input id="query" aria-label="Search Perplexity or enter a URL" placeholder="Search Perplexity or enter a URL" spellcheck="false" autocomplete="off">
+      <input id="query" aria-label="Search Perplexity or enter a URL" aria-keyshortcuts="Enter Shift+Enter Control+Enter" placeholder="Search Perplexity or enter a URL" spellcheck="false" autocomplete="off">
       <div class="row">
         <button type="button" class="engine" id="perplexity" title="Search with Perplexity (Enter)"><i data-icon="search"></i>Perplexity</button>
         <button type="button" id="google" class="hint" title="Search with Google"><kbd>Shift</kbd><kbd>↵</kbd> Google</button>
+        <button type="button" id="chatgpt" class="hint" title="Search with ChatGPT (Ctrl + Enter)"><kbd>Ctrl</kbd><kbd>↵</kbd> ChatGPT</button>
         <button class="send" title="Search or navigate" aria-label="Search or navigate"><i data-icon="arrow"></i></button>
       </div>
     </form>

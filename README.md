@@ -18,6 +18,12 @@ This fork opens ordinary desktop address bar searches in the current tab.
 | --- | --- |
 | Enter | Perplexity |
 | Shift+Enter | Google |
+| Ctrl+Enter | ChatGPT Search |
+
+Ctrl+Enter replaces the desktop address bar's automatic `www.… .com`
+completion. The search sends only your query to ChatGPT with its web search
+hint. It uses the ChatGPT session in the current browser profile. The query
+can appear in browser history.
 
 URLs, bookmarks, explicit site searches and Helium `!bangs` keep their usual behavior.
 The shortcuts leave managed and extension-controlled default search providers alone.
@@ -32,8 +38,8 @@ default theme the address bar blends into the toolbar, even on hover. Click
 the address or press **Ctrl+L** to edit it. Unfinished input, keyboard focus
 and high-contrast mode keep their own visual cues.
 
-The new tab page has a Perplexity search field with the same Enter and
-Shift+Enter shortcuts for queries. Use the browser address bar for bookmarks,
+The new tab page uses Enter for Perplexity, Shift+Enter for Google, and
+Ctrl+Enter for ChatGPT Search. Use the browser address bar for bookmarks,
 site search keywords, internal pages and bangs. Choose **Customize** to switch
 between dark, light and system colors, change backgrounds or hide shortcuts.
 
@@ -45,13 +51,39 @@ between dark, light and system colors, change backgrounds or hide shortcuts.
 | Ask about text | Select a passage and right-click it. Choose Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
 | Summarize a page | Open the panel from the toolbar and choose Summarize. Review or edit the excerpt before sending. |
 | Start a draft | On a new tab, type a topic and choose Write, Study or Research. |
+| Rewrite in place | Highlight text in a text field or editor. Press **Alt+Shift+W**. After ChatGPT replies, highlight the revision, choose **Review edit** and **Use highlighted ChatGPT reply**, then **Replace selection**. You can also paste the revision. |
+| Guide a page | Open the assistant and choose **Guide this page**. Review the list and type a goal. After sending in ChatGPT, highlight the JSON response and click **Review steps**. |
 
-**ChatGPT web** is the default. A short, typed question opens in a ChatGPT URL
-in split view where supported, with a regular tab as the fallback. URLs can
-appear in browser history. For excerpts and long prompts, **Copy & open**
-replaces your clipboard contents. Paste into ChatGPT and send. For an image,
-paste the image first, then use **Copy question** to paste the question too.
-Use your usual ChatGPT sign-in. The extension does not access your login.
+**Sign in** opens ChatGPT in a normal window in this profile. Finish signing
+in there and come back to the original page. If you are signed in already,
+you can just use **Open draft**. Your account and available models stay on
+ChatGPT. The button is a shortcut, not an indicator of account status.
+
+Opening the assistant from the toolbar prepares a local preview of the
+selected text or readable page. Expand the attachment to review or edit it,
+remove it with **×**, or turn off automatic page text in settings.
+**Open draft** asks for optional access to chatgpt.com. It transfers your
+question and attachment to the website for review. ChatGPT can receive a
+draft or upload an image before you press Send. Check the image and text in
+ChatGPT before sending. Follow-ups use the linked chat while the panel is
+open. Split view falls back to a regular tab when unsupported. The compose
+button resets the link without deleting your ChatGPT conversation.
+
+If the web composer changes or site access is declined, copy the draft and
+paste it in ChatGPT. For images, paste the image and the question separately.
+Turning off **Fill drafts on chatgpt.com** in settings uses a URL for short
+questions and the clipboard for longer prompts and attachments.
+
+**Guided control** replaces the page excerpt with a list of supported controls
+and their labels. Review these for sensitive details before sharing. Field
+values and full link destinations stay local. Highlight ChatGPT's JSON plan
+or paste it into **Review steps**. Review the site, proposed action and
+exact text or destination, then click **Run step** once per approved action.
+Cancel at any time. The plan can find text, scroll, open an existing link in
+a new tab, expand a section or fill an empty text field. Forms, purchases and
+account actions require manual interaction. Sites can react to input immediately.
+Use trusted pages only. Each list expires after ten minutes. Navigation,
+changed targets and unsupported actions require a fresh guide.
 
 **Inline answers** are optional. In the panel settings, choose **This panel**
 and provide an OpenAI API key. API usage is billed separately. The key stays
@@ -74,7 +106,9 @@ On a Chromium-based desktop browser with side panel support (137 or later),
 open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**
 and select the extracted folder containing `manifest.json` or the
 [assistant source folder](chromium/chrome/browser/resources/helium_assistant).
-Pin the extension from the extensions menu. The unpacked version supplies the
+If you already have the built-in assistant, disable it before loading an
+unpacked copy to avoid duplicate shortcuts. Pin the extension from the
+extensions menu. The unpacked version supplies the
 new tab page and ChatGPT tools. Changing the native toolbar, compact layout
 defaults and address bar shortcuts requires a build of this fork.
 

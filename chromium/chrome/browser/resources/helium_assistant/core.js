@@ -2,6 +2,8 @@
 // Distributed under the terms of the GPL-3.0 license.
 
 export const chat = 'https://chatgpt.com/';
+export const signIn = chat + 'auth/login';
+export const chatAccess = {origins: [chat + '*']};
 export const api = 'https://api.openai.com/v1/responses';
 export const grants = {origins: ['https://api.openai.com/*']};
 export const effects = {
@@ -9,7 +11,7 @@ export const effects = {
   explain: ['Explain', 'Explain this in plain English with a concrete example.'],
   check: ['Check claims', 'Identify the key claims, distinguish evidence from opinion, and tell me what still needs verification.'],
   study: ['Quiz me', 'Quiz me on this material one question at a time. Wait for my answer and then give feedback.'],
-  rewrite: ['Rewrite', 'Rewrite this more clearly and naturally. Preserve my meaning and voice.'],
+  rewrite: ['Rewrite', 'Rewrite this more clearly and naturally. Keep my voice and meaning. Return only the revised text.'],
   translate: ['Translate', 'Translate this into English. Note any phrases with multiple possible meanings.']
 };
 
@@ -26,13 +28,19 @@ export function webAddress(raw) {
   }
 }
 
-export function destination(raw, google = false) {
+export function searchEngine({ctrlKey, shiftKey, altKey, metaKey, isComposing}) {
+  if (isComposing || altKey || metaKey || (ctrlKey && shiftKey)) return null;
+  return ctrlKey ? 'chatgpt' : shiftKey ? 'google' : 'perplexity';
+}
+
+export function destination(raw, engine = 'perplexity') {
   const text = raw.trim();
   if (!text || /^(?:data|file|javascript|chrome(?:-extension)?|about|blob):/i.test(text)) return null;
   if (/^[^\s/:]+:[^\s/]*@/u.test(text) || /^(?!https?:)[a-z][\w+.-]*:\/\//i.test(text)) return null;
   if (/^https?:\/\//i.test(text)) return webAddress(text);
   // Construct the explicit Google destination after Helium's build-time domain substitution.
-  const search = google ? ['https://www.google', 'com/search?q='].join('.') :
+  const search = engine === 'chatgpt' ? chat + '?hints=search&q=' :
+    engine === 'google' ? ['https://www.google', 'com/search?q='].join('.') :
     'https://www.perplexity.ai/search?q=';
   return webAddress(text) || search +
     encodeURIComponent(text.toWellFormed());

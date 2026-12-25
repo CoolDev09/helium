@@ -1,30 +1,32 @@
 // Copyright 2026 Helium fork contributors.
 // Distributed under the terms of the GPL-3.0 license.
 
-import {webAddress, destination, chat, chatUrl} from './core.js';
+import {webAddress, destination, searchEngine, chat, chatUrl} from './core.js';
 import {$, guard, icon, status, store} from './ui.js';
 
 const query = $('query');
 const prefs = {theme: 'dark', background: 'plain', showTools: true, showLinks: true, links: []};
 let editing = -1;
 
-function navigate(google) {
-  const url = destination(query.value, google);
+function navigate(engine) {
+  const url = destination(query.value, engine);
   if (url) location.assign(url);
   else {
     query.focus();
     status(query.value.trim() ? 'Open browser addresses in the address bar above.' : '');
   }
 }
-$('search').onsubmit = event => { event.preventDefault(); navigate(false); };
+$('search').onsubmit = event => { event.preventDefault(); navigate(); };
 query.onkeydown = event => {
   if (event.key !== 'Enter' || event.isComposing) return;
   event.preventDefault();
-  if (!event.ctrlKey && !event.altKey && !event.metaKey) navigate(event.shiftKey);
+  const engine = searchEngine(event);
+  if (engine) navigate(engine);
 };
 query.oninput = () => status();
-$('google').onclick = () => navigate(true);
-$('perplexity').onclick = () => navigate(false);
+for (const engine of ['perplexity', 'google', 'chatgpt']) {
+  $(engine).onclick = () => navigate(engine);
+}
 for (const button of document.querySelectorAll('#side,[data-task]')) {
   button.onclick = guard(async () => {
     const text = query.value.trim();
