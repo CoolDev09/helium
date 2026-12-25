@@ -12,7 +12,7 @@ const browser = globalThis.chrome?.runtime?.id ? chrome : null;
 const here = browser ? (await browser.windows.getCurrent()).id : -1;
 let key = '', image = '', history = [], request = null, busy = false, epoch = 0;
 let sourceTab = null;
-let partner = null, editTarget = null, collapsed = false, fallback = false;
+let partner = null, thread = null, editTarget = null, collapsed = false, fallback = false;
 let sharing = {autoPage:true, drafts:true, ...(await store.get('sharing')).sharing};
 let granted = browser && await browser.permissions.contains(chatAccess);
 let reading = 0;
@@ -46,7 +46,7 @@ function render() {
   $('copyQuestion').disabled = busy;
   excerpt.hidden = !!image || collapsed;
   $('expand').setAttribute('aria-expanded', String(!excerpt.hidden));
-  $('expand').title = collapsed ? 'Preview and edit what ChatGPT will receive' : 'Collapse preview';
+  $('expand').title = collapsed ? 'Preview what ChatGPT will receive' : 'Collapse preview';
   question.placeholder = guide ? 'What should Helium do on this page?' : partner ? 'Ask a follow-up' : excerpt.value ? 'Ask about this text' : 'Ask ChatGPT anything';
   $('submit').disabled = busy && !request;
   $('submit').querySelector('span').textContent = request ? 'Stop' :
@@ -54,7 +54,8 @@ function render() {
   $('submit').querySelector('svg').toggleAttribute('hidden', !!request);
   $('notice').textContent = key
     ? 'Sends to OpenAI with your API key. Includes up to four prior exchanges.'
-    : draft ? (granted ? 'Opens your draft in ChatGPT for review before sending.' :
+    : draft ? (granted ? (image || excerpt.value || guide ? 'Shares the attachment with ChatGPT when you open the draft.' :
+      'Opens your draft in ChatGPT for review before sending.') :
       'Allow access to chatgpt.com to fill the draft. You send it there.')
     : image ? 'Paste the image in ChatGPT first. Then copy and paste your question.'
     : choice.copy ? 'Copies the prompt and excerpt. Paste in ChatGPT to send.'
@@ -78,7 +79,7 @@ function detach(keepEdit = false) {
 }
 function clear() {
   epoch++;
-  partner = null;
+  partner = thread = null;
   $('edit').close();
   $('replacement').value = $('original').value = '';
   request?.abort();
@@ -418,11 +419,14 @@ $('guide').onclick = guard(async () => {
   await verify(tab);
   if (version !== epoch || read !== reading || busy) return;
   if (!frame?.documentId || !frame.result) throw new Error('Open a regular web page to start.');
-  const labels = describeControls(frame.result);
+  // Never transfer labels beyond what fits in the local preview.
+  const items = frame.result;
+  while (describeControls(items).length > 16000) items.pop();
+  const labels = describeControls(items);
   sourceTab = tab.id;
-  attachText(labels, 'Page controls · ' + frame.result.length);
-  guide = {token, code:token.slice(0,8), tab, documentId:frame.documentId, labels, items:frame.result, steps:[]};
-  status('Only these labels and your request go to ChatGPT. Highlight its JSON reply, then choose Review steps.');
+  attachText(labels, 'Page controls · ' + items.length);
+  guide = {token, code:token.slice(0,8), tab, documentId:frame.documentId, labels, items, steps:[]};
+  status('Check the control labels below. Send your request in ChatGPT, then choose Review steps here.');
   question.focus();
   render();
 });
@@ -458,7 +462,9 @@ $('readPlan').onclick = async () => {
   try {
     const tab = await browser.tabs.get(partner);
     if (!chatPath(tab, here)) throw new Error();
-    const [frame] = await browser.scripting.executeScript({target:{tabId:tab.id}, func:selectedReply});
+    const [frame] = await browser.scripting.executeScript({
+      target:{tabId:tab.id}, func:selectedReply, args:[current.code]
+    });
     if (!frame?.result) throw new Error();
     if (current !== guide || !current || current.steps.length || !$('steps').open) return;
     $('json').value = frame.result;
@@ -527,14 +533,16 @@ async function companion(version) {
   if (partner) {
     const tab = await browser.tabs.get(partner).catch(() => null);
     if (version !== epoch) return;
-    if (chatPath(tab, here)) {
+    const path = chatPath(tab, here);
+    if (path && (!thread || path === thread)) {
       await browser.tabs.update(partner, {active:true});
       return partner;
     }
-    partner = null;
+    partner = thread = null;
     throw new Error('The linked chat changed. Return to the page to start a new chat.');
   }
   if (version !== epoch) return;
+  thread = null;
   const target = await openBeside(browser.tabs, current, chat);
   if (version === epoch) partner = target.id;
   return target.id;
@@ -561,7 +569,7 @@ async function webReply(text, version) {
     if (result === 'draft' || result === 'image') {
       question.value = '';
       detach(true);
-      status(guide ? 'Send in ChatGPT. Highlight the JSON reply, then choose Review steps.' :
+      status(guide ? 'Send in ChatGPT. When the plan is ready, choose Review steps to load it.' :
         result === 'draft' ? 'Review and send in ChatGPT.' :
         'Check the image finished attaching before you send in ChatGPT.');
     } else if (result === 'occupied') {
@@ -730,7 +738,15 @@ if (browser) {
     clear();
     setPageTools(true);
   });
-  browser.tabs.onUpdated.addListener((id, change) => {
+  browser.tabs.onUpdated.addListener((id, change, tab) => {
+    if (id === partner && granted && change.url) {
+      const path = chatPath(tab, here);
+      if (thread && path && path !== thread) {
+        partner = thread = null;
+        status('The chat changed. Return to the source page to start a new draft.');
+        render();
+      } else if (path && path !== '/') thread = path;
+    }
     if (id === sourceTab && (change.url || change.status === 'loading')) {
       clear();
       setPageTools(true);
@@ -741,7 +757,7 @@ if (browser) {
       sourceTab = null;
       clear();
     } else if (id === partner) {
-      partner = null;
+      partner = thread = null;
       setPageTools(true);
       render();
     }

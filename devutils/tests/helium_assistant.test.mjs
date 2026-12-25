@@ -236,6 +236,7 @@ test('web handoff fills an empty composer once and never sends or replaces a dra
 });
 
 test('rewrites are document-bound, single use, and reject passwords and stale fields', t => {
+  t.mock.method(globalThis, 'setTimeout', () => {});
   const field = {tagName:'TEXTAREA', value:'alpha beta', selectionStart:6, selectionEnd:10, maxLength:-1,
     isConnected:true, matches:()=>true, closest:()=>null, focus(){}, checkVisibility:()=>true,
     setSelectionRange(a,b){assert.deepEqual([a,b],[6,10]);}};
@@ -253,12 +254,16 @@ test('rewrites are document-bound, single use, and reject passwords and stale fi
   assert.equal(readContext('password',true),null);
 });
 
-test('only a highlighted assistant reply is imported', t => {
+test('only a highlighted assistant reply or a specifically requested plan is imported', t => {
   globalThis.location = new URL('https://chatgpt.com/c/123');
   let assistant=false;
   const node={nodeType:1,closest:()=>assistant};
   globalThis.window={getSelection:()=>({rangeCount:1,getRangeAt:()=>({commonAncestorContainer:node}),toString:()=>'result'})};
-  t.after(()=>{ delete globalThis.location; delete globalThis.window; });
+  const payload = '{"page":"1234abcd","steps":[]}';
+  globalThis.document = {querySelectorAll:()=>[{querySelector:()=>({textContent:payload})}]};
+  t.after(()=>{ delete globalThis.location; delete globalThis.window; delete globalThis.document; });
+  assert.equal(selectedReply('55ffffff'),'');
+  assert.equal(selectedReply('1234abcd'),payload);
   assert.equal(selectedReply(),'');
   assistant=true;
   assert.equal(selectedReply(),'result');

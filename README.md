@@ -20,7 +20,7 @@ This fork opens ordinary desktop address bar searches in the current tab.
 | Shift+Enter | Google |
 | Ctrl+Enter | ChatGPT Search |
 
-Ctrl+Enter replaces the desktop address bar's automatic `www.… .com`
+Ctrl+Enter replaces the desktop address bar's automatic `www.example.com`
 completion. The search sends only your query to ChatGPT with its web search
 hint. It uses the ChatGPT session in the current browser profile. The query
 can appear in browser history.
@@ -52,7 +52,7 @@ between dark, light and system colors, change backgrounds or hide shortcuts.
 | Summarize a page | Open the panel from the toolbar and choose Summarize. Review or edit the excerpt before sending. |
 | Start a draft | On a new tab, type a topic and choose Write, Study or Research. |
 | Rewrite in place | Highlight text in a text field or editor. Press **Alt+Shift+W**. After ChatGPT replies, highlight the revision, choose **Review edit** and **Use highlighted ChatGPT reply**, then **Replace selection**. You can also paste the revision. |
-| Guide a page | Open the assistant and choose **Guide this page**. Review the list and type a goal. After sending in ChatGPT, highlight the JSON response and click **Review steps**. |
+| Guide a page | Open the assistant and choose **Guide this page**. Review the list and type a goal. Send in ChatGPT, wait for the response and click **Review steps**. |
 
 **Sign in** opens ChatGPT in a normal window in this profile. Finish signing
 in there and come back to the original page. If you are signed in already,
@@ -76,8 +76,9 @@ questions and the clipboard for longer prompts and attachments.
 
 **Guided control** replaces the page excerpt with a list of supported controls
 and their labels. Review these for sensitive details before sharing. Field
-values and full link destinations stay local. Highlight ChatGPT's JSON plan
-or paste it into **Review steps**. Review the site, proposed action and
+values and full link destinations stay local. **Review steps** checks the
+latest reply in the linked tab for a code block with the current page code.
+If needed, highlight ChatGPT's JSON or paste it in. Review the site, proposed action and
 exact text or destination, then click **Run step** once per approved action.
 Cancel at any time. The plan can find text, scroll, open an existing link in
 a new tab, expand a section or fill an empty text field. Forms, purchases and

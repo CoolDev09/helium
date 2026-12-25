@@ -48,6 +48,9 @@ export function readContext(token, selectionOnly) {
         return document.activeElement === field && valid() && document.execCommand('insertText', false, value);
       }
     };
+    setTimeout(() => {
+      if (globalThis.heliumEdit?.token === token) delete globalThis.heliumEdit;
+    }, 600000);
     result.edit = true;
     return result;
   }
@@ -75,8 +78,16 @@ export function replaceSelection(token, value) {
   return edit.replace(value);
 }
 
-export function selectedReply() {
+export function selectedReply(pageCode = '') {
   if (location.origin !== 'https://chatgpt.com') return '';
+  // Only on Review steps, inspect the latest response's code block for
+  // this guide's code. No full conversation or unrelated reply is returned.
+  if (pageCode && /^[a-f0-9]{8}$/.test(pageCode)) {
+    const replies = document.querySelectorAll('[data-message-author-role="assistant"]');
+    const block = replies[replies.length - 1]?.querySelector('pre code');
+    const payload = block?.textContent || '';
+    if (payload.length <= 12000 && payload.includes(pageCode)) return payload;
+  }
   const selection = window.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return '';
   const node = selection.getRangeAt(0).commonAncestorContainer;
