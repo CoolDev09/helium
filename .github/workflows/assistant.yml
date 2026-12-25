@@ -17,7 +17,8 @@ permissions:
 jobs:
   assistant:
     if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public'
-    runs-on: ubuntu-latest
+    # Use the supported Linux image for the pinned test browser.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       SOURCE_DIR: chromium/chrome/browser/resources/helium_assistant
