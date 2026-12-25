@@ -39,6 +39,7 @@ function mockChat(chat) {
 }
 await context.route('**/*',async route=>{
   const url = new URL(route.request().url());
+  if (url.protocol === 'chrome-extension:') return route.continue();
   if (route.request().resourceType() !== 'document') return route.abort();
   let body;
   if (url.hostname === 'test.invalid') body='<!doctype html><main><h1>Page to capture</h1><p>Sample</p></main>';
@@ -57,6 +58,7 @@ context.on('console',message=>{
   if(message.type()==='error')console.log(message.text().slice(0,200));
 });
 context.on('weberror',e=>console.log(e.error().message));
+context.on('requestfailed',r=>console.log('Fixture request failed',r.url().split('?')[0].slice(0,120),r.failure()?.errorText));
 const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
 const tabs = () => worker.evaluate(async()=> (await chrome.tabs.query({})).map(t=>[t.id,t.active,t.status,t.url]));
 const hotkey = () => execFileSync('python3',['-c',[
@@ -117,5 +119,9 @@ try {
 } catch (error) {
   console.log('Fixture tabs',await tabs().catch(()=>[]));
   console.log('Fixture frame',await frame?.locator('body').innerText({timeout:1000}).catch(()=>'unavailable'));
+  console.log('Fixture diagnostics',await frame?.evaluate(()=>({
+    size:document.querySelector('#crop')?.src?.length, disabled:document.querySelector('textarea')?.disabled,
+    icons:document.querySelectorAll('svg').length, extension:!!globalThis.chrome?.runtime?.id
+  })).catch(()=>{}));
   throw error;
 } finally {await context.close();}
