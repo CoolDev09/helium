@@ -20,6 +20,10 @@ writeFileSync(manifestPath,JSON.stringify(manifest));
 // Give failures in isolated-world scripts a visible location in the test log.
 const bridge=resolve(extension,'providers.js');
 writeFileSync(bridge,readFileSync(bridge,'utf8')
+  // A tab created from an extension can navigate before Playwright has
+  // attached the local response handler. Register the target first.
+  .replace('url:service.url,active:false',"url:'about:blank',active:false")
+  .replace('job.tabId = target.id;', 'job.tabId = target.id; await pause(850); await browser.tabs.update(target.id,{url:service.url});')
   .replace('const allowed = {','try { const allowed = {')
   .replace('const pause = ms', 'catch (e) { return {error:phase+" "+String(e.stack).slice(0,300)}; } }\nconst pause = ms')
   .replace('} catch {\n      // Lens','} catch (err) { throw new Error(phase+" "+err.message);\n      // Lens'));
@@ -30,6 +34,14 @@ const context = await chromium.launchPersistentContext('',{
 });
 context.setDefaultTimeout(16000);
 const page = context.pages()[0];
+context.on('page',async target=>{
+  if (target===page) return;
+  // The harness otherwise emulates focus for every background document.
+  try {
+    const session=await context.newCDPSession(target);
+    await session.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+  } catch {}
+});
 const shots = [];
 const chats = [];
 function mockChat(chat) {
