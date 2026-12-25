@@ -28,8 +28,7 @@ export function providerStep(id, phase, token, question, image) {
   const wait = {wait:true};
   const chat = id === 'chatgpt', google = id === 'google';
   const path = location.pathname, origin = location.origin;
-  if (!Object.hasOwn(allowed,id) || !allowed[id].includes(origin) ||
-      document.visibilityState !== 'hidden') return blocked;
+  if (!Object.hasOwn(allowed,id) || !allowed[id].includes(origin)) return blocked;
   const first = path === '/' && origin === allowed[id][0] &&
     (!location.search || (google && location.search === '?hl=en'));
   const results = google ? /^\/(?:search|v3\/results)\/?$/.test(path) :
@@ -181,7 +180,9 @@ export async function runShot(browser, shot, id, query, job, post) {
   let attempts = 0;
   while (!job.cancelled) {
     const tab = await browser.tabs.get(target.id);
-    if (tab.active || tab.incognito || tab.windowId !== shot.windowId) {
+    // Use the actual browser tab state. Chromium can mark an inactive
+    // document visible (for example in a split view).
+    if (job.viewed || tab.active || tab.incognito || tab.windowId !== shot.windowId || tab.splitViewId >= 0) {
       job.viewed = true;
       throw new Error('The provider tab is in use. Continue there.');
     }
@@ -200,7 +201,7 @@ export async function runShot(browser, shot, id, query, job, post) {
     const browserPhase = phase;
     let result;
     try {
-      if (job.cancelled) return;
+      if (job.cancelled || job.viewed) return;
       const [frame] = await browser.scripting.executeScript({target:{tabId:target.id},func:providerStep,
         args:[id,browserPhase,token,question,sendImage ? shot.image : null]});
       result = frame?.result;

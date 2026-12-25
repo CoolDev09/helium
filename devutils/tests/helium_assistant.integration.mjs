@@ -34,14 +34,6 @@ const context = await chromium.launchPersistentContext('',{
 });
 context.setDefaultTimeout(16000);
 const page = context.pages()[0];
-context.on('page',async target=>{
-  if (target===page) return;
-  // The harness otherwise emulates focus for every background document.
-  try {
-    const session=await context.newCDPSession(target);
-    await session.send('Emulation.setFocusEmulationEnabled',{enabled:false});
-  } catch {}
-});
 const shots = [];
 const chats = [];
 function mockChat(chat) {
