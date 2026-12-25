@@ -17,6 +17,12 @@ delete manifest.key;
 manifest.host_permissions = manifest.optional_host_permissions.filter(host=>!host.includes('api.openai'));
 delete manifest.optional_host_permissions;
 writeFileSync(manifestPath,JSON.stringify(manifest));
+// Give failures in isolated-world scripts a visible location in the test log.
+const bridge=resolve(extension,'providers.js');
+writeFileSync(bridge,readFileSync(bridge,'utf8')
+  .replace('const allowed = {','try { const allowed = {')
+  .replace('const pause = ms', 'catch (e) { return {error:phase+" "+String(e.stack).slice(0,300)}; } }\nconst pause = ms')
+  .replace('} catch {\n      // Lens','} catch (err) { throw new Error(phase+" "+err.message);\n      // Lens'));
 const context = await chromium.launchPersistentContext('',{
   channel:'chromium',headless:false,viewport:null,
   args:['--disable-extensions-except='+extension,'--load-extension='+extension,
@@ -105,7 +111,8 @@ try {
     await question.fill('test-'+id);
     await frame.locator('#sendShot').click();
     const answer=frame.locator('#answer');
-    await answer.waitFor();
+    await frame.waitForFunction(()=>!document.querySelector('#answer').hidden || !document.querySelector('#view').hidden);
+    if(!await answer.isVisible())throw new Error(await frame.locator('#progress').innerText());
     await frame.locator('#view').waitFor();
     assert.equal(await answer.innerText(),id==='google'?'Matching image description for test-google':'Reply test-'+id+' 200x120');
     assert.equal((await tabs()).find(t=>t[1])[3],'https://test.invalid/');
@@ -118,6 +125,10 @@ try {
   console.log('PASS no duplicate sends, no abandoned tabs');
 } catch (error) {
   console.log('Fixture tabs',await tabs().catch(()=>[]));
+  for(const target of context.pages().filter(p=>p!==page))console.log('Fixture state',await target.evaluate(()=>[
+    document.visibilityState,document.body.innerText.slice(0,120),document.querySelector('textarea')?.value,
+    document.querySelector('input[type=file]')?.files.length
+  ]).catch(()=>[]));
   console.log('Fixture frame',await frame?.locator('body').innerText({timeout:1000}).catch(()=>'unavailable'));
   console.log('Fixture diagnostics',await frame?.evaluate(()=>({
     size:document.querySelector('#crop')?.src?.length, disabled:document.querySelector('textarea')?.disabled,
