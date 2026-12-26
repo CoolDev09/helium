@@ -36,7 +36,7 @@ jobs:
           cd patches
           sed -n 's/^--- a\///p' helium/core/ask-chatgpt.patch | while read -r source; do
             echo "$source"
-            git grep -l -Fx -- "--- a/$source" -- '*.patch' | sed 's/^/Dependency /'
+            git grep -l -F -e "--- a/$source" -- '*.patch' | sed 's/^/Dependency /'
           done
       - name: Check routing, privacy, and browser actions
         run: node --test devutils/tests/helium_assistant.test.mjs
