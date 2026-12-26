@@ -67,6 +67,8 @@ jobs:
       - name: Test integrity checks and prepare a multi-block sample
         shell: pwsh
         run: |
+          python -B ./win/helium-chromium/.github/actions/windows-checkpoint/test_compile_stage.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Windows compiler stage tests failed.' }
           node --test ./win/helium-chromium/.github/actions/windows-checkpoint/checkpoint.test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Local checkpoint tests failed.' }
           $root = Join-Path $env:RUNNER_TEMP 'probe'
@@ -274,38 +276,7 @@ jobs:
           $tail = [System.Collections.Generic.Queue[string]]::new()
           $next = Get-Date
           $diagnostics = 0
-          # Prioritize the changed translation units. Use GN's actual outputs,
-          # keeping the same time budget and checkpoint policy as the full build.
-          $compile = @'
-          import re, subprocess, sys, time
-          from scripts import gn
-          deadline = time.monotonic() + int(sys.argv[1])
-          def build(targets):
-              gn.autoninja(targets, jobs=3, timeout=max(1, int(deadline-time.monotonic())))
-          objects = set()
-          if not (gn.OUT_DIR / 'helium-native-compiled').exists():
-              inputs = [
-                  'ui/views/frame/helium_assistant.cc', 'ui/views/frame/browser_view.cc',
-                  'ui/webui/chrome_web_ui_configs.cc', 'ui/views/toolbar/toolbar_view.cc',
-                  'renderer_context_menu/render_view_context_menu.cc',
-              ]
-              for name in inputs:
-                  result = subprocess.run([r'buildtools\win\gn.exe', 'outputs', r'out\Default',
-                                           '//chrome/browser/'+name], cwd=gn.SOURCE_TREE,
-                                          text=True, capture_output=True)
-                  for line in result.stdout.splitlines():
-                      match = re.search(r'(?:^|/)(obj/[^ ]+\.obj)$',line.strip().replace(chr(92),'/'))
-                      if match and result.returncode == 0:
-                          objects.add(match.group(1))
-              if objects:
-                  print('Building native assistant first', sorted(objects))
-                  build(sorted(objects))
-                  (gn.OUT_DIR / 'helium-native-compiled').touch()
-              else:
-                  print('No individual objects reported by GN. Using the release targets.')
-          build(gn.RELEASE_TARGETS)
-          '@
-          python -c $compile $seconds 2>&1 |
+          python -B .\helium-chromium\.github\actions\windows-checkpoint\compile_stage.py $seconds 2>&1 |
             ForEach-Object {
               $line = "$_"
               $tail.Enqueue($line)
