@@ -5,6 +5,9 @@ on:
     branches: [perplexity-search]
     paths:
       - chromium/chrome/browser/resources/helium_assistant/**
+      - chromium/chrome/browser/ui/helium_assistant.h
+      - chromium/chrome/browser/ui/views/frame/helium_assistant.cc
+      - patches/helium/ui/always-use-better-ntp.patch
       - patches/helium/core/ask-chatgpt.patch
       - patches/helium/core/search/enter-search-shortcuts.patch
       - devutils/tests/helium_assistant.*
@@ -38,14 +41,14 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           curl -fsS --retry-connrefused --retry 4 http://127.0.0.1:8724/test.html >/dev/null
-          google-chrome --headless --disable-background-networking --no-first-run \
+          google-chrome --headless --disable-extensions --disable-background-networking --no-first-run \
             --user-data-dir="$RUNNER_TEMP/profile" --virtual-time-budget=6000 \
             --dump-dom http://127.0.0.1:8724/test.html > "$RUNNER_TEMP/result.html"
           result=$(sed -n 's/.*<output>\(.*\)<\/output>.*/\1/p' "$RUNNER_TEMP/result.html")
           echo "$result"
           echo "$result" >> "$GITHUB_STEP_SUMMARY"
           [[ "$result" == *" PASS "* ]]
-      - name: Run the extension against isolated screenshot fixtures
+      - name: Check the WebUI with simulated IPC and local provider pages
         shell: bash
         run: |
           set -euo pipefail
@@ -56,17 +59,3 @@ jobs:
           npm install --ignore-scripts --no-fund --no-audit --save-exact playwright@1.56.1
           ./node_modules/.bin/playwright install chromium
           xvfb-run -a node helium_assistant.integration.mjs
-      - name: Prepare unpacked assistant without the built-in extension ID
-        shell: bash
-        run: |
-          cp -R "$SOURCE_DIR" "$RUNNER_TEMP/assistant"
-          cp LICENSE "$RUNNER_TEMP/assistant"
-          sed -n '/^## Compact layout and ChatGPT/,/^## Build this fork on Windows/{ /^## Build this fork on Windows/!p; }' README.md > "$RUNNER_TEMP/assistant/SETUP.md"
-          cd "$RUNNER_TEMP/assistant"
-          node -e "const fs = require('fs'), m = require('./manifest.json'); delete m.key; fs.writeFileSync('manifest.json', JSON.stringify(m, null, 2))"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Helium-Assistant
-          path: ${{ runner.temp }}/assistant/
-          if-no-files-found: error
-          retention-days: 30

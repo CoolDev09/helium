@@ -263,7 +263,6 @@ helium/core/crash-reporting-prefs.patch
 helium/core/remove-unused-paks.patch
 helium/core/remove-unused-webui-configs.patch
 helium/core/remove-unused-ai-resources.patch
-helium/core/ask-chatgpt.patch
 helium/core/disable-webui-omnibox.patch
 helium/core/remove-unused-ntp-resources.patch
 helium/core/remove-google-account-webui.patch
@@ -497,3 +496,5 @@ helium/windows/updater/build-wiring.patch
 helium/windows/updater/register.patch
 helium/windows/updater/helper.patch
 helium/windows/updater/update-notifications.patch
+
+helium/core/ask-chatgpt.patch

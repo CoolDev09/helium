@@ -3,7 +3,6 @@
 
 export const chat = 'https://chatgpt.com/';
 export const signIn = chat + 'auth/login';
-export const chatAccess = {origins: [chat + '*']};
 export const apps = [
   {name:'Gmail', slug:'gmail'},
   {name:'Google Drive', slug:'google-drive'},
@@ -20,7 +19,6 @@ export function withApps(text, selected) {
     'Ask before sending, changing, or deleting anything.\n\n' + text;
 }
 export const api = 'https://api.openai.com/v1/responses';
-export const grants = {origins: ['https://api.openai.com/*']};
 export const effects = {
   summary: ['Summarize', 'Summarize the main point and supporting evidence in five short bullets.'],
   explain: ['Explain', 'Explain this in plain English with a concrete example.'],
@@ -106,14 +104,7 @@ export function answerText(body) {
     .filter(Boolean).join('\n').trim();
 }
 
-export async function openBeside(tabs, tab, url) {
-  const create = {windowId: tab.windowId, active: true, url};
-  if (tabs.createSplit && !(tab.splitViewId >= 0) && !tab.pinned) {
-    try {
-      return await tabs.create({...create, splitWithTabId: tab.id});
-    } catch {
-      // Some platforms and tab groups cannot create a split.
-    }
-  }
-  return tabs.create(create);
+export function openBeside(host, tab, url) {
+  const split = !(tab.splitViewId >= 0) && !tab.pinned;
+  return host.open(url, split ? {id:tab.id} : {});
 }

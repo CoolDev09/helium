@@ -38,6 +38,13 @@ default theme the address bar blends into the toolbar, even on hover. Click
 the address or press **Ctrl+L** to edit it. Unfinished input, keyboard focus
 and high-contrast mode keep their own visual cues.
 
+The toolbar button, shortcuts, context menu, new tab page, assistant panel
+and screenshot card ship with the desktop browser. They run with extensions
+disabled. The assistant uses a browser-owned WebUI and native tab and
+capture commands. No separate installation or developer mode is required.
+If you previously installed the optional unpacked assistant, remove that
+copy to avoid duplicate shortcuts or a new tab override.
+
 The new tab page uses Enter for Perplexity, Shift+Enter for Google, and
 Ctrl+Enter for ChatGPT Search. Use the browser address bar for bookmarks,
 site search keywords, internal pages and bangs. Choose **Customize** to switch
@@ -49,7 +56,7 @@ between dark, light and system colors, change backgrounds or hide shortcuts.
 | Use connected apps | Choose **Apps** in the composer and select Gmail, Google Drive or Google Calendar. **Manage** opens the corresponding ChatGPT connection page. |
 | Ask about a screenshot | On a regular web page press **Alt+Shift+S** and drag. Type a question in the floating card, choose Google, ChatGPT or Perplexity and press Enter. Escape cancels. |
 | Analyze a saved image | Paste or drop it into the sidebar composer, or use the picture button. |
-| Ask about text | Select a passage and right-click it. Choose Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
+| Ask about text | Select a passage and right-click it. Choose **Assistant** and then Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
 | Summarize a page | Open the panel from the toolbar and choose Summarize. Review or edit the excerpt before sending. |
 | Start a draft | On a new tab, type a topic and choose Write, Study or Research. |
 | Rewrite in place | Highlight text in a text field or editor. Press **Alt+Shift+W**. After ChatGPT replies, highlight the revision, choose **Review edit** and **Use highlighted ChatGPT reply**, then **Replace selection**. You can also paste the revision. |
@@ -73,14 +80,14 @@ Connected apps are unavailable in the optional API mode.
 Opening the assistant from the toolbar prepares a local preview of the
 selected text or readable page. Expand the attachment to review or edit it,
 remove it with **×**, or turn off automatic page text in settings.
-**Open draft** asks for optional access to chatgpt.com. It transfers your
+**Open draft** transfers your
 question and attachment to the website for review. ChatGPT can receive a
 draft or upload an image before you press Send. Check the image and text in
 ChatGPT before sending. Follow-ups use the linked chat while the panel is
 open. Split view falls back to a regular tab when unsupported. The compose
 button resets the link without deleting your ChatGPT conversation.
 
-If the web composer changes or site access is declined, copy the draft and
+If the web composer changes, copy the draft and
 paste it in ChatGPT. For images, paste the image and the question separately.
 Turning off **Fill drafts on chatgpt.com** in settings uses a URL for short
 questions and the clipboard for longer prompts and attachments.
@@ -99,39 +106,25 @@ changed targets and unsupported actions require a fresh guide.
 
 **Inline answers** are optional. In the panel settings, choose **This panel**
 and provide an OpenAI API key. API usage is billed separately. The key stays
-in panel memory. **Forget key** clears it and requests removal of the optional
-API permission. The panel sends your question, any attachment and up to four
+in panel memory. **Forget key** clears it. The panel sends your question, any attachment and up to four
 prior exchanges to the Responses API with `store: false`. Clear the
 conversation to start fresh. Inline answers have no live web search.
 
-Page tools use temporary active-tab access on HTTP and HTTPS pages. After
-navigating, click the toolbar button again if access has expired. Page
+Page tools work on active HTTP and HTTPS tabs in regular profiles. Page
 excerpts are limited to 16,000 characters. Screen capture briefly uses the
 visible tab to crop locally. Only the crop is attached. The longest edge is
 limited to 1,600 pixels. Selecting a region keeps it local. Expand the
 thumbnail to check the crop. **Ask** shares only the crop and your question
-with the selected service. The extension requests optional site permission
-and uses the ordinary web interface in a new background tab in this profile.
+with the selected service. Helium uses the ordinary web interface in a new background tab in this profile.
 No API key is needed. Google Lens returns search snippets or matching result
 titles. ChatGPT and Perplexity return answer text. Account limits, site changes
 or sign-in prompts can interrupt this. **View tab** opens the source if needed.
 Closing the card closes its untouched background tab. Stopping a request
 cannot retract an upload or delete a conversation already on the service.
 The last service choice is remembered locally.
-Private windows are excluded. Disable **Ask ChatGPT for Helium** on the
-extensions page to turn off the assistant and its new tab page.
+Private windows are excluded. Close the assistant with Escape or the × button.
 
-### Try the assistant without compiling
-
-On a Chromium-based desktop browser with side panel support (137 or later),
-open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**
-and select the extracted folder containing `manifest.json` or the
-[assistant source folder](chromium/chrome/browser/resources/helium_assistant).
-If you already have the built-in assistant, disable it before loading an
-unpacked copy to avoid duplicate shortcuts. Pin the extension from the
-extensions menu. The unpacked version supplies the
-new tab page and ChatGPT tools. Changing the native toolbar, compact layout
-defaults and address bar shortcuts requires a build of this fork.
+### Test the desktop assistant
 
 Run the offline assistant tests with Node 24 or newer.
 

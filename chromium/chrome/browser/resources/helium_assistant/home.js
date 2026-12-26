@@ -1,8 +1,10 @@
 // Copyright 2026 Helium fork contributors.
 // Distributed under the terms of the GPL-3.0 license.
 
-import {webAddress, destination, searchEngine, chat, chatUrl} from './core.js';
+import {webAddress, destination, searchEngine} from './core.js';
 import {$, guard, icon, status, store} from './ui.js';
+
+import {request} from './native.js';
 
 const query = $('query');
 const prefs = {theme: 'dark', background: 'plain', showTools: true, showLinks: true, links: []};
@@ -30,11 +32,7 @@ for (const engine of ['perplexity', 'google', 'chatgpt']) {
 for (const button of document.querySelectorAll('#side,[data-task]')) {
   button.onclick = guard(async () => {
     const text = query.value.trim();
-    if (!globalThis.chrome?.runtime?.id) {
-      location.assign(text ? chatUrl(text) : chat);
-      return;
-    }
-    const ok = await chrome.runtime.sendMessage({type: 'home', task: button.dataset.task || 'ask', text});
+    const ok = await request('home', {task: button.dataset.task || 'ask', text});
     if (!ok) throw new Error('Open Ask ChatGPT from the toolbar or press Alt + Shift + A.');
   });
 }
@@ -113,9 +111,9 @@ $('style').onclick = () => {
 };
 Object.assign(prefs, (await store.get('appearance')).appearance);
 render();
-globalThis.chrome?.storage?.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.appearance) {
-    Object.assign(prefs, changes.appearance.newValue);
+window.addEventListener('storage', event => {
+  if (event.key === 'appearance' && event.newValue) {
+    Object.assign(prefs, JSON.parse(event.newValue));
     render();
   }
 });

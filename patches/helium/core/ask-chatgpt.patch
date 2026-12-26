@@ -1,215 +1,230 @@
---- a/chrome/browser/chrome_content_browser_client.cc
-+++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -6855,7 +6855,7 @@
-   // Support for chrome:// scheme if appropriate.
-   if ((extension->is_extension() || extension->is_platform_app()) &&
-       Manifest::IsComponentLocation(extension->location())
--      && !Manifest::IsUBlockComponent(extension->id())) {
-+      && !Manifest::IsUserFacingComponent(extension->id())) {
-     // Components of chrome that are implemented as extensions or platform apps
-     // are allowed to use chrome://resources/ and chrome://theme/ URLs.
-     allowed_webui_hosts.emplace_back(content::kChromeUIResourcesHost);
---- a/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
-+++ b/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc
-@@ -54,6 +54,7 @@ bool IsComponentExtensionAllowlisted(const std::string& extension_id) {
-       extension_misc::kPdfExtensionId,
-       helium::kUBlockOriginComponentId,
-       helium::kExtstoreFixupsExtensionId,
-+      helium::kAskChatGPTId,
- #if BUILDFLAG(IS_CHROMEOS)
-       extension_misc::kAssessmentAssistantExtensionId,
-       extension_misc::kAccessibilityCommonExtensionId,
-@@ -117,6 +118,7 @@ bool IsComponentExtensionAllowlisted(int manifest_resource_id) {
-     case IDR_WEBSTORE_MANIFEST:
-     case IDR_UBLOCK_MANIFEST_JSON:
-     case IDR_EXTSTORE_FIXUPS_MANIFEST_JSON:
-+    case IDR_HELIUM_ASSISTANT_MANIFEST_JSON:
- 
- #if BUILDFLAG(IS_CHROMEOS)
-     // Separate ChromeOS list, as it is quite large.
---- a/chrome/browser/extensions/component_loader.cc
-+++ b/chrome/browser/extensions/component_loader.cc
-@@ -809,6 +809,12 @@ void ComponentLoader::AddDefaultComponentExtensionsWithBackgroundPages(
-   }
- 
-   if (!skip_session_components) {
-+#if !BUILDFLAG(IS_ANDROID)
-+    if (profile_->IsRegularProfile()) {
-+      Add(IDR_HELIUM_ASSISTANT_MANIFEST_JSON,
-+          base::FilePath(FILE_PATH_LITERAL("helium_assistant")));
-+    }
-+#endif
- #if BUILDFLAG(IS_CHROMEOS)
-     Add(IDR_ECHO_MANIFEST,
-         base::FilePath(FILE_PATH_LITERAL("/usr/share/chromeos-assets/echo")));
---- a/chrome/browser/extensions/extension_util.cc
-+++ b/chrome/browser/extensions/extension_util.cc
-@@ -166,7 +166,7 @@ void SetIsIncognitoEnabledImpl(const ExtensionId& extension_id,
-     // TODO(treib,kalman): Should this be Manifest::IsComponentLocation(..)?
-     // (which also checks for kExternalComponent).
-     if (extension->location() == mojom::ManifestLocation::kComponent
--        && !Manifest::IsUBlockComponent(extension->id())) {
-+        && !Manifest::IsUserFacingComponent(extension->id())) {
-       // This shouldn't be called for component extensions unless it is called
-       // by sync, for syncable component extensions.
-       // See http://crbug.com/40716400 and associated CLs for the sordid
---- a/chrome/browser/extensions/standard_management_policy_provider.cc
-+++ b/chrome/browser/extensions/standard_management_policy_provider.cc
-@@ -40,11 +40,11 @@ bool AdminPolicyIsModifiable(ExtensionManagement* settings,
-                              const Extension* source_extension,
-                              const Extension* extension,
-                              std::u16string* error) {
--  bool is_u0 = Manifest::IsUBlockComponent(extension->id());
--
--  if (source_extension && Manifest::IsUBlockComponent(source_extension->id())) {
--    return is_u0;
--  } else if (source_extension == nullptr && is_u0) {
-+  if (source_extension &&
-+      Manifest::IsUserFacingComponent(source_extension->id())) {
-+    return source_extension->id() == extension->id();
-+  }
-+  if (!source_extension && Manifest::IsUserFacingComponent(extension->id())) {
-     return true;
-   }
- 
---- a/chrome/browser/resources/component_extension_resources.grd
-+++ b/chrome/browser/resources/component_extension_resources.grd
-@@ -12,6 +12,22 @@
-   </outputs>
-   <release seq="1">
+--- a/chrome/browser/browser_resources.grd
++++ b/chrome/browser/browser_resources.grd
+@@ -91,6 +91,23 @@
+       </if>
+     </structures>
      <includes>
-+      <include name="IDR_HELIUM_ASSISTANT_MANIFEST_JSON" file="helium_assistant/manifest.json" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_HOME_HTML" file="helium_assistant/home.html" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_PANEL_HTML" file="helium_assistant/panel.html" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_CORE_JS" file="helium_assistant/core.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_BRIDGE_JS" file="helium_assistant/bridge.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_GUIDE_JS" file="helium_assistant/guide.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_CAPTURE_JS" file="helium_assistant/capture.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_PROVIDERS_JS" file="helium_assistant/providers.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_SNIP_HTML" file="helium_assistant/snip.html" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_SNIP_JS" file="helium_assistant/snip.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_UI_CSS" file="helium_assistant/ui.css" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_WORKER_JS" file="helium_assistant/worker.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_UI_JS" file="helium_assistant/ui.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_PANEL_JS" file="helium_assistant/panel.js" type="BINDATA" />
-+      <include name="IDR_HELIUM_ASSISTANT_HOME_JS" file="helium_assistant/home.js" type="BINDATA" />
++      <if expr="not is_android">
++        <include name="IDR_HELIUM_ACTIONS_JS" file="resources/helium_assistant/actions.js" type="BINDATA" />
++        <include name="IDR_HELIUM_BRIDGE_JS" file="resources/helium_assistant/bridge.js" type="BINDATA" />
++        <include name="IDR_HELIUM_CAPTURE_JS" file="resources/helium_assistant/capture.js" type="BINDATA" />
++        <include name="IDR_HELIUM_CORE_JS" file="resources/helium_assistant/core.js" type="BINDATA" />
++        <include name="IDR_HELIUM_GUIDE_JS" file="resources/helium_assistant/guide.js" type="BINDATA" />
++        <include name="IDR_HELIUM_HOME_HTML" file="resources/helium_assistant/home.html" type="BINDATA" />
++        <include name="IDR_HELIUM_HOME_JS" file="resources/helium_assistant/home.js" type="BINDATA" />
++        <include name="IDR_HELIUM_NATIVE_JS" file="resources/helium_assistant/native.js" type="BINDATA" />
++        <include name="IDR_HELIUM_PANEL_HTML" file="resources/helium_assistant/panel.html" type="BINDATA" />
++        <include name="IDR_HELIUM_PANEL_JS" file="resources/helium_assistant/panel.js" type="BINDATA" />
++        <include name="IDR_HELIUM_PROVIDERS_JS" file="resources/helium_assistant/providers.js" type="BINDATA" />
++        <include name="IDR_HELIUM_SNIP_HTML" file="resources/helium_assistant/snip.html" type="BINDATA" />
++        <include name="IDR_HELIUM_SNIP_JS" file="resources/helium_assistant/snip.js" type="BINDATA" />
++        <include name="IDR_HELIUM_UI_CSS" file="resources/helium_assistant/ui.css" type="BINDATA" />
++        <include name="IDR_HELIUM_UI_JS" file="resources/helium_assistant/ui.js" type="BINDATA" />
++      </if>
+       <if expr="is_win or is_macosx or is_linux">
+         <!-- First Run audio resources -->
+         <include name="IDR_INTRO_SOUND_ALL_SET_FLAC" file="resources\intro\sounds\all_set.flac" type="BINDATA" />
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -3,10 +3,12 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/renderer_context_menu/render_view_context_menu.h"
++#include "chrome/browser/ui/helium_assistant.h"
+ 
+ #include <stddef.h>
+ 
+ #include <algorithm>
++#include <array>
+ #include <cstdio>
+ #include <memory>
+ #include <optional>
+@@ -1343,9 +1345,41 @@ bool RenderViewContextMenu::IsInProgressiveWebApp() const {
+           browser->GetType() == BrowserWindowInterface::TYPE_APP_POPUP);
+ }
+ 
++namespace {
++enum AssistantCommand {
++  kAssistantMenu = 54100,
++  kAssistantCapture,
++  kAssistantSummary,
++  kAssistantAsk,
++  kAssistantExplain,
++  kAssistantCheck,
++  kAssistantStudy,
++  kAssistantRewrite,
++  kAssistantTranslate,
++};
++}  // namespace
 +
-       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_JS" file="network_speech_synthesis/tts_extension.js" type="BINDATA" />
+ void RenderViewContextMenu::InitMenu() {
+   RenderViewContextMenuBase::InitMenu();
  
-       <include name="IDR_NETWORK_SPEECH_SYNTHESIS_MV3_AUDIO_HTML" file="network_speech_synthesis/mv3/audio.html" type="BINDATA" />
---- a/chrome/browser/ui/views/apps/app_info_dialog/app_info_summary_panel.cc
-+++ b/chrome/browser/ui/views/apps/app_info_dialog/app_info_summary_panel.cc
-@@ -172,7 +172,7 @@ void AppInfoSummaryPanel::AddDetailsControl(views::View* vertical_stack) {
- 
-   // Component apps have no details.
-   if (Manifest::IsComponentLocation(app_->location())
--      && !Manifest::IsUBlockComponent(app_->id())) {
-+      && !Manifest::IsUserFacingComponent(app_->id())) {
-     return;
-   }
- 
---- a/chrome/common/extensions/chrome_extensions_client.cc
-+++ b/chrome/common/extensions/chrome_extensions_client.cc
-@@ -246,7 +246,7 @@ void ChromeExtensionsClient::AddOriginAccessPermissions(
-   // or blocking access to the webstore so they get the highest priority
-   // allowlist entry.
-   if (extensions::Manifest::IsComponentLocation(extension.location())
--      && !extensions::Manifest::IsUBlockComponent(extension.id())
-+      && !extensions::Manifest::IsUserFacingComponent(extension.id())
-       && is_extension_active) {
-     std::vector<const char*> hosts = {chrome::kChromeUIThemeHost};
-     // chrome://webui-test only exists in browser tests, and is only granted
---- a/extensions/browser/extension_prefs.cc
-+++ b/extensions/browser/extension_prefs.cc
-@@ -1186,7 +1186,7 @@ void ExtensionPrefs::ClearInapplicableDisableReasonsForComponentExtension(
-   const DisableReasonSet kAllowDisableReasons = {
-       disable_reason::DISABLE_RELOAD,
-       disable_reason::DISABLE_UNSUPPORTED_REQUIREMENT,
--      Manifest::IsUBlockComponent(component_extension_id)
-+      Manifest::IsUserFacingComponent(component_extension_id)
-         ? disable_reason::DISABLE_USER_ACTION
-         : disable_reason::DISABLE_RELOAD,
-       disable_reason::DISABLE_CORRUPTED, disable_reason::DISABLE_REINSTALL};
-@@ -2311,7 +2311,8 @@ void ExtensionPrefs::RegisterProfilePrefs(
-     user_prefs::PrefRegistrySyncable* registry) {
-   registry->RegisterDictionaryPref(pref_names::kExtensions);
-   registry->RegisterListPref(pref_names::kPinnedExtensions,
--                             base::ListValue().Append(helium::kUBlockOriginComponentId),
-+                             base::ListValue().Append(helium::kUBlockOriginComponentId)
-+                                 .Append(helium::kAskChatGPTId),
-                              user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
-   registry->RegisterListPref(pref_names::kDeletedComponentExtensions);
-   registry->RegisterDictionaryPref(kExtensionsBlocklistUpdate);
---- a/extensions/browser/extension_util.cc
-+++ b/extensions/browser/extension_util.cc
-@@ -121,7 +121,7 @@ bool IsIncognitoEnabledImpl(const Extension* extension,
-     // If this is an existing component extension we always allow it to
-     // work in incognito mode.
-     if (Manifest::IsComponentLocation(extension->location())
--        && !Manifest::IsUBlockComponent(extension->id())) {
-+        && !Manifest::IsUserFacingComponent(extension->id())) {
-       return true;
-     }
-     if (extension->is_login_screen_extension()) {
---- a/extensions/common/features/simple_feature.cc
-+++ b/extensions/common/features/simple_feature.cc
-@@ -786,6 +786,7 @@ Feature::Availability SimpleFeature::GetManifestAvailability(
-   // NOTE: Deliberately does not match EXTERNAL_COMPONENT.
-   if (component_extensions_auto_granted() &&
-       !Manifest::IsUblockComponentHashed(hashed_id) &&
-+      hashed_id.value() != helium::kAskChatGPTIdHashed &&
-       location == ManifestLocation::kComponent) {
-     return CreateAvailability(AvailabilityResult::kIsAvailable);
-   }
---- a/extensions/common/manifest.h
-+++ b/extensions/common/manifest.h
-@@ -95,6 +95,11 @@ class Manifest final {
-     return extension_id == helium::kUBlockOriginComponentId;
-   }
- 
-+  // User-facing components should obey normal site and scripting restrictions.
-+  static bool IsUserFacingComponent(std::string_view id) {
-+    return IsUBlockComponent(id) || id == helium::kAskChatGPTId;
++  if (GetBrowser() && GetProfile()->IsRegularProfile() &&
++      source_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() &&
++      !IsPasswordField()) {
++    assistant_submenu_.AddItem(kAssistantCapture, u"Ask about a screenshot");
++    if (params_.selection_text.empty()) {
++      assistant_submenu_.AddItem(kAssistantSummary, u"Summarize this page");
++    } else {
++      assistant_submenu_.AddItem(kAssistantAsk, u"Ask about selection");
++      assistant_submenu_.AddItem(kAssistantExplain, u"Explain");
++      assistant_submenu_.AddItem(kAssistantCheck, u"Check claims");
++      assistant_submenu_.AddItem(kAssistantStudy, u"Quiz me");
++      assistant_submenu_.AddItem(kAssistantRewrite, u"Rewrite");
++      assistant_submenu_.AddItem(kAssistantTranslate, u"Translate");
++    }
++    menu_model_.AddSubMenu(kAssistantMenu, u"Assistant", &assistant_submenu_);
 +  }
 +
-   static inline bool IsUblockComponentHashed(const HashedExtensionId& id) {
-     return id.value() == helium::kUblockOriginComponentIdHashed;
-   }
---- a/extensions/common/permissions/permissions_data.cc
-+++ b/extensions/common/permissions/permissions_data.cc
-@@ -117,7 +117,7 @@ bool PermissionsData::CanExecuteScriptEverywhere(
-     const ExtensionId& extension_id,
-     mojom::ManifestLocation location) {
-   if (location == mojom::ManifestLocation::kComponent
--      && !Manifest::IsUBlockComponent(extension_id))
-+      && !Manifest::IsUserFacingComponent(extension_id))
-     return true;
++
+   MaybeAppendGlicSmartSuggestionItem();
  
-   const ExtensionsClient::ScriptingAllowlist& allowlist =
-@@ -516,7 +516,7 @@ bool PermissionsData::CanCaptureVisiblePage(
-     // than nothing (and policy hosts can set their x-frame options
-     // accordingly).
-     if ((location_ != mojom::ManifestLocation::kComponent
--          || Manifest::IsUBlockComponent(extension_id_)) &&
-+          || Manifest::IsUserFacingComponent(extension_id_)) &&
-         IsPolicyBlockedHostUnsafe(origin_url)) {
-       if (error)
-         *error = extension_misc::kPolicyBlockedScripting;
-@@ -668,7 +668,7 @@ bool PermissionsData::IsUrlBlockedByUser(const GURL& document_url) const {
+   const bool use_simplified_menu_for_text_selection =
+@@ -3557,6 +3591,9 @@ void RenderViewContextMenu::AppendLiveCaptionItem() {
+ // Menu delegate functions -----------------------------------------------------
  
-   if (!context_id_ ||
-       (location_ == mojom::ManifestLocation::kComponent &&
--       !Manifest::IsUBlockComponent(extension_id_)) ||
-+       !Manifest::IsUserFacingComponent(extension_id_)) ||
-       Manifest::IsPolicyLocation(location_)) {
-     return false;
+ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
++  if (id >= kAssistantMenu && id <= kAssistantTranslate) {
++    return GetBrowser() && GetProfile()->IsRegularProfile();
++  }
+ #if BUILDFLAG(IS_CHROMEOS)
+   // Disable context menu in locked fullscreen mode to prevent users from
+   // exiting this mode (the menu is not really disabled as the user can still
+@@ -4001,6 +4038,15 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
    }
-@@ -694,7 +694,7 @@ PermissionsData::PageAccess PermissionsData::CanRunOnPage(
-     std::string* error) const {
-   runtime_lock_.AssertAcquired();
-   if ((location_ != mojom::ManifestLocation::kComponent
--          || Manifest::IsUBlockComponent(extension_id_)) &&
-+          || Manifest::IsUserFacingComponent(extension_id_)) &&
-       IsPolicyBlockedHostUnsafe(document_url)) {
-     if (error)
-       *error = extension_misc::kPolicyBlockedScripting;
+   command_executed_ = true;
+ 
++  if (id >= kAssistantCapture && id <= kAssistantTranslate) {
++    static constexpr auto tasks = std::to_array<std::string_view>({
++        "capture", "summary", "ask", "explain", "check", "study",
++        "rewrite", "translate"});
++    helium_assistant::Launch(source_web_contents_, tasks.at(id - kAssistantCapture),
++                             params_.selection_text);
++    return;
++  }
++
+   // Process extension menu items.
+   if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
+     RenderFrameHost* render_frame_host = GetRenderFrameHost();
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -572,6 +572,7 @@ class RenderViewContextMenu
+   GURL main_frame_url_;
+ 
+   ui::SimpleMenuModel profile_link_submenu_model_;
++  ui::SimpleMenuModel assistant_submenu_{this};
+   std::vector<base::FilePath> profile_link_paths_;
+   bool multiple_profiles_open_;
+ 
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -750,10 +750,15 @@ source_set("browser_view_header") {
+ }
+ 
+ source_set("browser_view") {
+-  sources = [ "browser_view.cc" ]
++  sources = [
++    "browser_view.cc",
++    "helium_assistant.cc",
++  ]
+   public_deps = [ ":browser_view_header" ]
+   deps = [
+     ":app_menu_button",
++    "//chrome/browser:resources",
++    "//components/viz/common",
+     ":browser_frame_view",
+     ":browser_native_widget",
+     ":browser_view_layout",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/helium_assistant.h"
+ 
+ #include <stdint.h>
+ 
+@@ -5356,6 +5357,19 @@ const views::View* BrowserView::GetViewByElementId(
+ // BrowserView, ui::AcceleratorTarget overrides:
+ 
+ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
++  if (accelerator.modifiers() == (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN)) {
++    switch (accelerator.key_code()) {
++      case ui::VKEY_A:
++        return helium_assistant::Launch(GetActiveWebContents(), "ask");
++      case ui::VKEY_W:
++        return helium_assistant::Launch(GetActiveWebContents(), "rewrite");
++      case ui::VKEY_S:
++        return helium_assistant::Launch(GetActiveWebContents(), "capture");
++      default:
++        break;
++    }
++  }
++
+ #if BUILDFLAG(IS_MAC)
+   // Forward accelerators to ExclusiveAccessManager to handle Esc press-and-hold
+   // fullscreen exit when native UI has focus on macOS (crbug.com/460745767).
+@@ -5784,6 +5798,14 @@ void BrowserView::LoadAccelerators() {
+   CHECK(focus_manager, base::NotFatalUntil::M162);
+ 
+   // Let's fill our own accelerator table.
++  if (browser_->GetProfile()->IsRegularProfile() && !IsRunningInForcedAppMode()) {
++    for (auto key : {ui::VKEY_A, ui::VKEY_W, ui::VKEY_S}) {
++      focus_manager->RegisterAccelerator(
++          ui::Accelerator(key, ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN),
++          ui::AcceleratorManager::kNormalPriority, this);
++    }
++  }
++
+   const bool is_app_mode = IsRunningInForcedAppMode();
+ #if BUILDFLAG(IS_CHROMEOS)
+   const bool is_captive_portal_signin_window =
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "chrome/browser/ui/helium_assistant.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -612,6 +613,16 @@ void ToolbarView::Init() {
+     overflow_button_->SetVisible(false);
+   }
+ 
++  if (browser_->GetProfile()->IsRegularProfile()) {
++    auto* assistant = AddChildView(std::make_unique<ToolbarButton>(
++        base::BindRepeating([](ToolbarView* toolbar) {
++          helium_assistant::Launch(toolbar->GetWebContents(), "ask");
++        }, base::Unretained(this))));
++    assistant->SetVectorIcon(vector_icons::kChatSparkIcon);
++    assistant->SetTooltipText(u"Ask ChatGPT (Alt+Shift+A)");
++    assistant->GetViewAccessibility().SetName(u"Ask ChatGPT");
++  }
++
+   // WebUI app menu button handles these internally, so no need to set these
+   // properties here, and the control is added as part of the WebUI toolbar.
+   if (!features::IsWebUIAppMenuButtonEnabled()) {
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -65,6 +65,7 @@
+ #include "components/security_interstitials/content/known_interception_disclosure_ui.h"
+ #include "components/webui/user_actions/user_actions_ui.h"
+ #include "content/public/browser/webui_config_map.h"
++#include "chrome/browser/ui/helium_assistant.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "printing/buildflags/buildflags.h"
+ #include "ui/webui/buildflags.h"
+@@ -270,6 +271,9 @@ void RegisterChromeWebUIConfigs() {
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+   auto& map = content::WebUIConfigMap::GetInstance();
++#if !BUILDFLAG(IS_ANDROID)
++  helium_assistant::Register(map);
++#endif
+   map.AddWebUIConfig(std::make_unique<AccessibilityUIConfig>());
+   map.AddWebUIConfig(std::make_unique<AutofillInternalsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<BluetoothInternalsUIConfig>());

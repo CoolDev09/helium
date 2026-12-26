@@ -8,10 +8,11 @@
   <script type="module" src="snip.js"></script>
 </head>
 <body class="snip">
-  <main id="card">
+  <img id="screen" alt="">
+  <main id="card" hidden>
     <div class="row shot-head">
       <button class="thumb" id="zoom" title="Preview screenshot" aria-expanded="false" aria-controls="large"><img id="crop" alt="Selected region"></button>
-      <div><h1>Ask about this</h1><span id="scope">Only this crop and your question</span></div>
+      <div><h1>Ask about this</h1><span id="scope">Ask sends this crop and your question</span></div>
       <button id="dismiss" class="icon" aria-label="Close" title="Close (Esc)"><i data-icon="x"></i></button>
     </div>
     <img id="large" alt="Preview of your screenshot" hidden>

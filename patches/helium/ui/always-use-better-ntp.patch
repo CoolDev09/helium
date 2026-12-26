@@ -70,7 +70,7 @@
 -    if (default_is_google) {
 -      return NewTabURLDetails(local_url, NEW_TAB_URL_VALID);
 -    }
-+    const GURL local_url(chrome::ChromeUINewTabPageURLAsGURL());
++    const GURL local_url("chrome://helium-assistant/");
  #endif
 -
 -    const TemplateURL* template_url =

@@ -40,7 +40,7 @@ export function guard(fn) {
     catch (e) { status(e.message || 'Please try again.'); }
   };
 }
-export const store = globalThis.chrome?.storage?.local || {
+export const store = {
   async get(key) { return {[key]: JSON.parse(localStorage.getItem(key) || 'null')}; },
   async set(values) { for (const [key,v] of Object.entries(values)) localStorage.setItem(key, JSON.stringify(v)); }
 };

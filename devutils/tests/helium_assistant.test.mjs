@@ -4,24 +4,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {createHash} from 'node:crypto';
 import {
   destination, webAddress, handoff, promptText, pixels, requestBody, answerText, openBeside,
-  searchEngine, chatAccess, signIn, apps, withApps
+  searchEngine, signIn, apps, withApps
 } from '../../chromium/chrome/browser/resources/helium_assistant/core.js';
 import {
-  chatPath, transfer, fillComposer, readContext, replaceSelection, selectedReply
+  chatPath, transfer
 } from '../../chromium/chrome/browser/resources/helium_assistant/bridge.js';
 import {
-  describeControls, guidePrompt, parsePlan, runControl
+  describeControls, guidePrompt, parsePlan
 } from '../../chromium/chrome/browser/resources/helium_assistant/guide.js';
-import {accessFor,providers,providerStep,runShot} from '../../chromium/chrome/browser/resources/helium_assistant/providers.js';
-import {claimShot} from '../../chromium/chrome/browser/resources/helium_assistant/capture.js';
+import {providers,runShot} from '../../chromium/chrome/browser/resources/helium_assistant/providers.js';
 
 const root = new URL('../../', import.meta.url);
 const dir = 'chromium/chrome/browser/resources/helium_assistant/';
 const read = name => readFileSync(new URL(name, root), 'utf8');
-const manifest = JSON.parse(read(dir + 'manifest.json'));
+import {fillComposer, readContext, replaceSelection, selectedReply, runControl, providerStep, startDraft, draftStatus}
+  from '../../chromium/chrome/browser/resources/helium_assistant/actions.js';
+const native = read('chromium/chrome/browser/ui/views/frame/helium_assistant.cc');
 const component = read('patches/helium/core/ask-chatgpt.patch');
 
 test('the two search surfaces use the same three shortcuts and exact encoding', () => {
@@ -60,7 +60,7 @@ test('connected apps are requested by name without Gmail, Drive or Calendar perm
   assert.ok(!multi.includes('Calendar'));
   assert.deepEqual(apps.map(app=>app.slug),['gmail','google-drive','google-calendar']);
   assert.equal(handoff(multi,2).copy,'text');
-  assert.ok(!manifest.optional_host_permissions.some(p=>/mail\.|drive\.|calendar\.|googleapis/.test(p)));
+  assert.doesNotMatch(native, /mail\.|drive\.|calendar\.|googleapis/);
 });
 
 test('the new tab keeps web addresses intact and rejects sensitive or unsafe inputs', () => {
@@ -115,43 +115,32 @@ test('inline requests cap history and preserve images, text, answers and refusal
   assert.equal(answerText({}), '');
 });
 
-test('web replies prefer a split and retry once on unsupported tabs', async () => {
-  const calls = [];
-  const tab = {id:12,windowId:3};
-  const tabs = {createSplit(){}, async create(args){ calls.push(args); return args; }};
+test('web replies request a native split only for eligible tabs', async () => {
+  const host = {open:(url,options) => options};
   const url = 'https://chatgpt.com/';
-  assert.equal((await openBeside(tabs,tab,url)).splitWithTabId,12);
+  assert.deepEqual(await openBeside(host,{id:12},url),{id:12});
   for (const settings of [{pinned:true},{splitViewId:0}]) {
-    assert.deepEqual(await openBeside(tabs,{...tab,...settings},url),{active:true,windowId:3,url});
+    assert.deepEqual(await openBeside(host,{id:12,...settings},url),{});
   }
-  const fallback = {...tabs, async create(args) {
-    if ('splitWithTabId' in args) throw new Error('Unsupported');
-    return tabs.create(args);
-  }};
-  assert.equal((await openBeside(fallback,tab,url)).splitWithTabId,undefined);
-  assert.equal((await openBeside({create:tabs.create},tab,url)).splitWithTabId,undefined);
-  assert.equal(calls.length,5);
 });
 
-test('component identity, resources and permissions agree with the browser', () => {
-  const hash = createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex');
-  const id = [...hash.slice(0,32)].map(c => String.fromCharCode(97+parseInt(c,16))).join('');
-  const header = read('chromium/components/helium_services/extension_ids.h');
-  assert.ok(header.includes(id));
-  assert.ok(header.includes(createHash('sha1').update(id).digest('hex').toUpperCase()));
-  for (const file of readdirSync(new URL(dir,root))) {
-    assert.ok(component.includes('file="helium_assistant/' + file + '"'),file);
+test('desktop assistant is registered as browser WebUI with no extension package or API', () => {
+  const files = readdirSync(new URL(dir,root));
+  assert.ok(!files.includes('manifest.json') && !files.includes('worker.js'));
+  assert.doesNotMatch(component.split('\n').filter(line=>line.startsWith('+')).join('\n'), /component_extension|kAskChatGPTId|extensions\/|_MANIFEST_JSON/);
+  assert.match(component,/helium_assistant::Register\(map\)/);
+  assert.match(component,/helium_assistant\.cc/);
+  assert.match(native,/DefaultWebUIConfig<AssistantUI>/);
+  assert.ok(read('patches/helium/ui/always-use-better-ntp.patch').includes('+    const GURL local_url("chrome://helium-assistant/");'));
+  for (const file of files) {
+    const resource = 'IDR_HELIUM_' + file.replace('.','_').toUpperCase();
+    assert.ok(component.includes('name="'+resource+'" file="resources/helium_assistant/'+file+'"'),file);
+    assert.ok(native.includes(resource),file);
+    assert.doesNotMatch(read(dir+file),/chrome\.(?:runtime|tabs|scripting|permissions|storage|sidePanel|commands|action|contextMenus)|chrome-extension:\/\//);
   }
-  assert.equal(manifest.incognito,'not_allowed');
-  assert.deepEqual(manifest.permissions.sort(),['activeTab','contextMenus','scripting','sidePanel','storage']);
-  assert.equal(manifest.host_permissions,undefined);
-  assert.equal(manifest.content_scripts,undefined);
-  assert.deepEqual(manifest.optional_host_permissions,[
-    ...accessFor('google').origins,...accessFor('perplexity').origins,...chatAccess.origins,'https://api.openai.com/*']);
-  assert.deepEqual(manifest.web_accessible_resources[0].resources,['snip.html']);
-  assert.deepEqual(chatAccess.origins,['https://chatgpt.com/*']);
-  assert.equal(signIn,'https://chatgpt.com/auth/login');
-  assert.equal(read('patches/series').split('\n').filter(x=>x==='helium/core/ask-chatgpt.patch').length,1);
+  for (const key of ['A','W','S']) assert.ok(component.includes('case ui::VKEY_'+key+':'));
+  assert.match(component,/assistant_submenu_\.AddItem/);
+  assert.match(component,/SetVectorIcon\(vector_icons::kChatSparkIcon\)/);
 });
 
 test('page controls, icons and local scripts all resolve', () => {
@@ -168,50 +157,27 @@ test('page controls, icons and local scripts all resolve', () => {
   }
 });
 
-test('worker ignores private tabs and foreign messages, delivering jobs once per window', async t => {
-  const event = () => ({addListener(fn) { this.trigger=fn; }});
-  const opened = [];
-  const getURL = path => 'chrome-extension://test/'+path;
-  const runtime = {onMessage:event(),onConnect:event(),onStartup:event(),onInstalled:event(),getURL,async sendMessage(){}};
-  const captures = [];
-  globalThis.chrome = {runtime, contextMenus:{onClicked:event()}, commands:{onCommand:event()},
-    scripting:{async executeScript(args){ captures.push(args); return [{result:null}]; }},
-    action:{onClicked:event()}, sidePanel:{async open({windowId}){opened.push(windowId);}}};
-  t.after(()=>delete globalThis.chrome);
-  const timers = [];
-  t.mock.method(globalThis,'setTimeout',fn=>{timers.push(fn);});
-  await import(new URL(dir+'worker.js',root));
-  const tab = {id:8,windowId:4,url:'https://example.org/'};
-  const take = (windowId,url=getURL('panel.html')) => {
-    let result;
-    runtime.onMessage.trigger({type:'take',windowId},{url},value=>{result=value;});
-    return result;
-  };
-  await chrome.action.onClicked.trigger({...tab,incognito:true});
-  assert.deepEqual(opened,[]);
-  chrome.commands.onCommand.trigger('select-area',tab);
-  assert.equal(take(4,'https://example.org/'),undefined);
-  assert.equal(take(5),null);
-  assert.equal(captures[0].func.name,'selectArea');
-  assert.equal(captures[0].target.tabId,tab.id);
-  assert.equal(take(4),null);
-  chrome.contextMenus.onClicked.trigger({menuItemId:'capture'},tab);
-  assert.equal(captures.length,2);
-  assert.equal(claimShot({url:getURL('snip.html')+'?id=bad',tab,frameId:2}),null);
-  assert.equal(take(4),null);
-  chrome.contextMenus.onClicked.trigger({menuItemId:'study',selectionText:'x'.repeat(17000)},tab);
-  const job = take(4);
-  assert.equal(job.selection.length,16000);
-  assert.equal(job.clipped,true);
-  assert.equal(job.fromHome,false);
-  runtime.onMessage.trigger({type:'home',task:'study',text:'chemistry'},{url:getURL('home.html'),tab},()=>{});
-  assert.equal(take(4).fromHome,true);
-  await chrome.action.onClicked.trigger(tab);
-  timers.at(-1)();
-  assert.equal(take(4),null);
-  chrome.commands.onCommand.trigger('rewrite',tab);
-  assert.equal(take(4).task,'rewrite');
-  assert.deepEqual(opened,[4,4,4,4]);
+test('browser only runs packaged operations for a matching document and profile', () => {
+  assert.match(native,/IsRegularProfile\(\)/);
+  assert.match(native,/String\(data, "documentId"\) != document/);
+  assert.match(native,/ISOLATED_WORLD_ID_CHROME_INTERNAL/);
+  assert.match(native,/if \(!self\) \{\s*if \(op != "home"/);
+  assert.match(native,/!self->Owns\(tab\)/);
+  assert.match(native,/!viewed_ && tab != Active\(\)/);
+  const code = read(dir+'actions.js').replaceAll('export ', '');
+  for (const op of ['readContext','replaceSelection','listControls','runControl','startDraft','draftStatus','selectedReply','providerStep']) {
+    assert.ok(native.includes('action == "'+op+'"') || native.includes('action != "'+op+'"'));
+    assert.equal(Function(code+'\nreturn typeof '+op)(),'function');
+  }
+  assert.match(read(dir+'panel.js'),/!event\.isTrusted \|\| !next/);
+});
+
+test('draft completion is polled once per token without re-inserting text', async () => {
+  assert.equal(startDraft('request','/','hello',''),'pending');
+  assert.equal(draftStatus('wrong'),'unavailable');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(draftStatus('request'),'unavailable');
+  assert.equal(globalThis.heliumDraft,undefined);
 });
 
 test('only an active first-party ChatGPT composer in this window can receive drafts', async () => {
@@ -219,8 +185,8 @@ test('only an active first-party ChatGPT composer in this window can receive dra
   const calls = [];
   let current;
   const browser = {
-    tabs:{get:async () => current},
-    scripting:{async executeScript(args) { calls.push(args); return [{result:'draft'}]; }}
+    tab:async () => current,
+    async page(target,action,[token,...args]) { calls.push({target,action,args}); return {result:'draft'}; }
   };
   for (const url of ['https://chatgpt.com/auth/login','https://chatgpt.com.example.com/',
     'https://chatgpt.com/x','http://chatgpt.com/','https://chatgpt.com/?q=user','https://chatgpt.com/share/123']) {
@@ -236,7 +202,7 @@ test('only an active first-party ChatGPT composer in this window can receive dra
   await transfer(browser,5,7,'secret','',()=>false);
   assert.equal(calls.length,0);
   assert.equal(await transfer(browser,5,7,'prompt','',()=>true),'draft');
-  assert.deepEqual(calls,[{target:{tabId:5},func:fillComposer,args:['/c/abc-123','prompt','']}]);
+  assert.deepEqual(calls,[{target:tab,action:'startDraft',args:['/c/abc-123','prompt','']}]);
 });
 
 test('web handoff fills an empty composer once and never sends or replaces a draft', async t => {
@@ -325,30 +291,27 @@ test('invented targets, arbitrary commands, cross-page plans and partial plans a
   }
 });
 
-test('only the chosen screenshot destination can request site access', async () => {
-  assert.deepEqual(accessFor('google').origins,['https://www.google.com/*','https://lens.google.com/*']);
-  assert.deepEqual(accessFor('perplexity').origins,['https://www.perplexity.ai/*']);
-  assert.deepEqual(accessFor('chatgpt'),chatAccess);
-  assert.throws(()=>accessFor('constructor'));
-  for (const id of Object.keys(providers)) {
-    const denied={permissions:{async request(spec){assert.deepEqual(spec,accessFor(id));return false;}}};
-    await assert.rejects(runShot(denied,{id:1},id,'private',{},()=>{}),/declined/);
-  }
+test('a capture has exactly three destinations and cannot open an arbitrary URL', async () => {
+  assert.deepEqual(providers.google.origins,['https://www.google.com','https://lens.google.com']);
+  assert.deepEqual(providers.perplexity.origins,['https://www.perplexity.ai']);
+  assert.deepEqual(providers.chatgpt.origins,['https://chatgpt.com']);
+  await assert.rejects(runShot({},{id:1},'constructor','private',{},()=>{}),/Choose/);
+  assert.match(native,/!ProviderOrigin\(destination, provider\)/);
+  assert.match(native,/WindowOpenDisposition::NEW_BACKGROUND_TAB/);
 });
 
-test('screenshot tab stays in the background and a redirected or active destination receives nothing', async () => {
+test('redirected, activated, previously viewed or split destinations receive nothing', async () => {
   for (const id of Object.keys(providers)) {
     const shot={id:1,windowId:2,image:'data:image/png;base64,AAA='};
     const fixture = {
-      permissions:{request:async()=>true}, storage:{local:{set:async data=>assert.deepEqual(data,{shotProvider:id})}},
-      tabs:{
-        async create(opts){assert.deepEqual(opts,{url:providers[id].url,windowId:2,active:false});return {id:3};},
-        async get(tabId){return {id:tabId,windowId:2,active:tabId===1,url:'https://example.org/'};}
-      }
+      async open(url,opts){assert.equal(url,providers[id].url);assert.deepEqual(opts,{provider:id});return {id:3};},
+      async tab(tabId){return {id:tabId,windowId:2,active:tabId===1,url:'https://example.org/'};}
     };
     await assert.rejects(runShot(fixture,shot,id,'private',{},()=>{}),/Sign in/);
-    fixture.tabs.get=async tabId=>({id:tabId,windowId:2,active:true,url:providers[id].url});
-    await assert.rejects(runShot(fixture,shot,id,'private',{},()=>{}),/in use/);
+    for (const use of [{active:true},{viewed:true},{splitViewId:0}]) {
+      fixture.tab=async tabId=>tabId===1 ? {...shot,active:true} : {id:3,windowId:2,url:providers[id].url,...use};
+      await assert.rejects(runShot(fixture,shot,id,'private',{},()=>{}),/in use/);
+    }
   }
 });
 

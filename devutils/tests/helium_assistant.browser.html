@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Copyright 2026 Helium fork contributors. GPL-3.0. Run beside the
-     unpacked assistant on a loopback HTTP server in a fresh Chrome profile. -->
+     assistant resources on a loopback HTTP server in a fresh Chrome profile. -->
 <meta charset="utf-8">
 <title>Helium assistant browser checks</title>
 <output>waiting</output>
@@ -14,8 +14,8 @@
 <div id=editor contenteditable>an old sentence</div>
 </main>
 <script type=module>
-import {readContext,replaceSelection} from './bridge.js';
-import {listControls,runControl} from './guide.js';
+import {readContext,replaceSelection} from './actions.js';
+import {listControls,runControl} from './actions.js';
 const out = document.querySelector('output'), mark=m=>out.textContent+=String(m).replace(/\s+/g,' ')+' ';
 out.textContent='';
 const check=(test,msg)=>{if(!test)throw Error(msg);mark(msg)};

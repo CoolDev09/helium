@@ -3,34 +3,16 @@
 // Run in Xvfb on an isolated runner with Playwright's bundled Chromium.
 // Every page is a local fixture. No real provider requests or accounts.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
-import {cpSync,readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {chromium} from 'playwright';
 
-const extension = resolve('test-extension');
-cpSync(process.env.SOURCE_DIR,extension,{recursive:true});
-const manifestPath = resolve(extension,'manifest.json');
-const manifest = JSON.parse(readFileSync(manifestPath));
-delete manifest.key;
-// Only the disposable test installation pre-approves these sites.
-manifest.host_permissions = manifest.optional_host_permissions.filter(host=>!host.includes('api.openai'));
-delete manifest.optional_host_permissions;
-writeFileSync(manifestPath,JSON.stringify(manifest));
-// Give failures in isolated-world scripts a visible location in the test log.
-const bridge=resolve(extension,'providers.js');
-writeFileSync(bridge,readFileSync(bridge,'utf8')
-  // A tab created from an extension can navigate before Playwright has
-  // attached the local response handler. Register the target first.
-  .replace('url:service.url,active:false',"url:'about:blank',active:false")
-  .replace('job.tabId = target.id;', 'job.tabId = target.id; await pause(850); await browser.tabs.update(target.id,{url:service.url});')
-  .replace('const allowed = {','try { const allowed = {')
-  .replace('const pause = ms', 'catch (e) { return {error:phase+" "+String(e.stack).slice(0,300)}; } }\nconst pause = ms')
-  .replace('} catch {\n      // Lens','} catch (err) { throw new Error(phase+" "+err.message);\n      // Lens'));
+const base = 'https://helium.invalid/';
+const read = file => readFileSync(resolve(process.env.SOURCE_DIR,file),'utf8');
+const actions = read('actions.js').replaceAll('export ', '');
 const context = await chromium.launchPersistentContext('',{
-  channel:'chromium',headless:false,viewport:null,
-  args:['--disable-extensions-except='+extension,'--load-extension='+extension,
-    '--disable-background-networking','--window-size=1140,830','--host-resolver-rules=MAP * ~NOTFOUND']
+  channel:'chromium',headless:false,viewport:{width:1024,height:700},
+  args:['--disable-extensions','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']
 });
 context.setDefaultTimeout(16000);
 const page = context.pages()[0];
@@ -49,7 +31,16 @@ function mockChat(chat) {
 }
 await context.route('**/*',async route=>{
   const url = new URL(route.request().url());
-  if (url.protocol === 'chrome-extension:') return route.continue();
+  if (url.origin + '/' === base) {
+    const file=url.pathname.slice(1);
+    if (!/^[a-z]+\.(js|html|css)$/.test(file)) return route.abort();
+    // Substitute only the Chromium IPC transport. All UI and page actions
+    // come from the production resources. Use no extension APIs.
+    const body = file === 'cr.js' ? 'export const sendWithPromise = window.fixtureRequest;' :
+      read(file).replace('chrome://resources/js/cr.js','./cr.js');
+    return route.fulfill({body,contentType:file.endsWith('js') ? 'text/javascript' :
+      file.endsWith('css') ? 'text/css' : 'text/html'});
+  }
   if (route.request().resourceType() !== 'document') return route.abort();
   let body;
   if (url.hostname === 'test.invalid') body='<!doctype html><main><h1>Page to capture</h1><p>Sample</p></main>';
@@ -69,41 +60,77 @@ context.on('console',message=>{
 });
 context.on('weberror',e=>console.log(e.error().message));
 context.on('requestfailed',r=>console.log('Fixture request failed',r.url().split('?')[0].slice(0,120),r.failure()?.errorText));
-const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-const tabs = () => worker.evaluate(async()=> (await chrome.tabs.query({})).map(t=>[t.id,t.active,t.status,t.url]));
-const hotkey = () => execFileSync('python3',['-c',[
-  'import ctypes as c, time',
-  'x=c.CDLL("libX11.so.6"); xt=c.CDLL("libXtst.so.6")',
-  'x.XOpenDisplay.restype=c.c_void_p; d=c.c_void_p(x.XOpenDisplay(None))',
-  'keys=[x.XKeysymToKeycode(d,k) for k in (0xffe9,0xffe1,ord("s"))]',
-  'for pressed in (1,0):',
-  ' for k in (keys if pressed else keys[::-1]): xt.XTestFakeKeyEvent(d,k,pressed,0); x.XFlush(d); time.sleep(.04)'
-].join('\n')]);
-let frame;
+
+const active={id:1,windowId:1,documentId:'source',url:'https://test.invalid/',active:true};
+let target, job, closed=false;
+await page.exposeFunction('fixtureRequest',async (message,op,data) => {
+  assert.equal(message,'helium');
+  switch(op) {
+    case 'home':
+      job={tabId:1,task:data.task,selection:data.text,fromHome:true};
+      return true;
+    case 'take': {
+      const result=job;
+      job=null;
+      return result;
+    }
+    case 'active': return active;
+    case 'snapshot': return page.evaluate(()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=1024;canvas.height=700;
+      canvas.getContext('2d').fillRect(40,40,300,200);
+      return canvas.toDataURL();
+    });
+    case 'resize':
+      assert.equal(data.w,200);
+      assert.equal(data.h,120);
+      await page.setViewportSize({width:374,height:Math.max(data.height,165)});
+      return true;
+    case 'release':
+    case 'close':
+      if (target) await target.close();
+      target=null;
+      closed=op==='close';
+      return true;
+    case 'open':
+      assert.ok(!target);
+      assert.ok(data.provider);
+      target=await context.newPage();
+      await page.bringToFront();
+      await target.goto(data.url);
+      return {id:2};
+    case 'tab':
+      return data.id===1 ? active : {id:2,documentId:'fixture',windowId:1,active:false,url:target.url()};
+    case 'page':
+      assert.equal(data.action,'providerStep');
+      assert.equal(data.id,2);
+      return target.evaluate('(() => {\n'+actions+'\nreturn providerStep(...'+JSON.stringify(data.args)+');})()');
+    default: throw Error('Unknown operation '+op);
+  }
+});
 try {
-  await page.goto('https://test.invalid/');
-  await page.bringToFront();
-  await page.locator('h1').click();
-  const commands = await worker.evaluate(async()=>await chrome.commands.getAll());
-  assert.ok(commands.some(c=>c.name==='select-area' && c.shortcut));
-  hotkey();
+  await page.goto(base+'home.html');
+  await page.locator('#query').fill('mechanics');
+  await page.locator('[data-task=study]').click();
+  await page.waitForFunction(()=>document.querySelector('#landscape').children.length>0);
+  assert.equal(job?.task,'study');
+  await page.goto(base+'panel.html');
+  await page.waitForFunction(()=>document.querySelector('#question').value.endsWith('mechanics'));
+  console.log('PASS new tab to assistant, with extensions disabled');
+  await page.goto(base+'snip.html');
   await page.locator('dialog[open]').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('dialog[open]').waitFor({state:'detached'});
   assert.deepEqual(shots,[]);
-  console.log('PASS real keyboard command and cancel');
-  hotkey();
+  assert.ok(closed);
+  closed=false;
+  await page.reload();
   await page.locator('dialog[open]').waitFor();
   await page.mouse.move(80,80);
   await page.mouse.down();
   await page.mouse.move(280,200,{steps:8});
   await page.mouse.up();
-  const url=/^chrome-extension:.*\/snip\.html/;
-  for(let i=0;i<50 && !frame;i++){
-    frame=page.frames().find(f=>url.test(f.url()));
-    if(!frame)await page.waitForTimeout(180);
-  }
-  assert.ok(frame,'screenshot frame');
+  const frame = page;
   const question=frame.locator('#queryShot');
   await question.waitFor();
   await frame.waitForFunction(()=>document.querySelector('#crop').naturalWidth>0);
@@ -119,24 +146,15 @@ try {
     if(!await answer.isVisible())throw new Error(await frame.locator('#progress').innerText());
     await frame.locator('#view').waitFor();
     assert.equal(await answer.innerText(),id==='google'?'Matching image description for test-google':'Reply test-'+id+' 200x120');
-    assert.equal((await tabs()).find(t=>t[1])[3],'https://test.invalid/');
+    assert.equal(page.url(),base+'snip.html');
     console.log('PASS '+id+' background image, query and inline result');
   }
   assert.deepEqual(chats,['SENT test-chatgpt','SENT test-perplexity']);
   await frame.locator('#dismiss').click();
   await page.waitForTimeout(600);
-  assert.equal((await tabs()).length,1);
+  assert.equal(context.pages().length,1);
   console.log('PASS no duplicate sends, no abandoned tabs');
 } catch (error) {
-  console.log('Fixture tabs',await tabs().catch(()=>[]));
-  for(const target of context.pages().filter(p=>p!==page))console.log('Fixture state',await target.evaluate(()=>[
-    document.visibilityState,document.body.innerText.slice(0,120),document.querySelector('textarea')?.value,
-    document.querySelector('input[type=file]')?.files.length
-  ]).catch(()=>[]));
-  console.log('Fixture frame',await frame?.locator('body').innerText({timeout:1000}).catch(()=>'unavailable'));
-  console.log('Fixture diagnostics',await frame?.evaluate(()=>({
-    size:document.querySelector('#crop')?.src?.length, disabled:document.querySelector('textarea')?.disabled,
-    icons:document.querySelectorAll('svg').length, extension:!!globalThis.chrome?.runtime?.id
-  })).catch(()=>{}));
+  console.log('Page state',await page.locator('body').innerText({timeout:1000}).catch(()=>'unavailable'));
   throw error;
 } finally {await context.close();}

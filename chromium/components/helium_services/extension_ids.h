@@ -7,10 +7,6 @@
 
 namespace helium {
 
-inline constexpr char kAskChatGPTId[] = "gbaedbijjjcikdeeldlhiaaedfcgifpo";
-inline constexpr char kAskChatGPTIdHashed[] =
-    "DD97DE3FDE1BE9900B72E4E1C2B0D1D1D4CAD542";
-
 inline constexpr char kUBlockOriginWebstoreId[] =
     "cjpalhdlnbpafiamejdnhcphjbkeiagm";
 

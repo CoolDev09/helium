@@ -261,3 +261,6 @@ dialog textarea { resize:vertical; color:var(--ink); background:var(--paper); pa
   #providers button { font-size:11.5px; padding:6px; }
   .shot-head span { font-size:11px; }
 }
+
+.snip #screen { position:fixed; inset:0; width:100%; height:100%; object-fit:fill; }
+.snip dialog::backdrop { background:transparent; }

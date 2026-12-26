@@ -1,24 +1,25 @@
 // Copyright 2026 Helium fork contributors.
 // Distributed under the terms of the GPL-3.0 license.
 
-import {$,icon} from './ui.js';
+import {$,icon,store} from './ui.js';
+import {host,request} from './native.js';
+import {runShot} from './providers.js';
+import {selectArea,crop} from './capture.js';
 
 const names = {chatgpt:'ChatGPT',perplexity:'Perplexity',google:'Google Lens'};
 const card = $('card'), input = $('queryShot');
 const buttons = [...document.querySelectorAll('[data-provider]')];
 let selected = 'chatgpt', running = false, ready = false;
-const port = chrome.runtime.connect({name:'snip'});
-// Preserve the pending crop while the user is typing. The worker discards
-// it with the port and never writes page data to the extension's storage.
-const heartbeat = setInterval(()=>port.postMessage({type:'keep'}),22000);
-function resize() {
-  parent.postMessage({height:card.getBoundingClientRect().height},'*');
+let current = null, shot = null, region = null;
+async function resize() {
+  if (!region || card.hidden) return;
+  const {x,y,w,h} = region;
+  await request('resize', {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h),
+    height:Math.ceil(card.getBoundingClientRect().height)});
 }
-new ResizeObserver(resize).observe(card);
 function closeCard() {
-  clearInterval(heartbeat);
-  port.disconnect();
-  parent.postMessage({close:true},'*');
+  if (current) current.cancelled = true;
+  host.close().catch(() => {});
 }
 function choose(provider) {
   selected = provider;
@@ -57,45 +58,69 @@ $('copyAnswer').onclick = async () => {
     $('copyAnswer').textContent = 'Copied';
   } catch { $('progress').textContent = 'Select the answer and press Ctrl+C to copy.'; }
 };
-$('view').onclick = () => port.postMessage({type:'view'});
+$('view').onclick = async () => {
+  if (!current?.tabId) return;
+  current.viewed = true;
+  await host.activate(current.tabId);
+};
 $('askShot').onsubmit = event => {
   event.preventDefault();
   if (!ready) return;
-  if (running) { port.postMessage({type:'cancel'}); return; }
+  if (running) {
+    current.cancelled = true;
+    request('release').catch(() => {});
+    current = null;
+    setBusy(false);
+    $('progress').textContent = 'Stopped. The service may already have received the question.';
+    return;
+  }
   $('result').hidden = false;
   $('large').hidden = true;
   $('zoom').setAttribute('aria-expanded','false');
   $('by').textContent = names[selected];
   $('answer').textContent = '';
-  $('progress').textContent = 'Waiting for site access…';
+  $('progress').textContent = 'Preparing the crop…';
   $('copyAnswer').textContent = 'Copy';
   $('copyAnswer').hidden = $('view').hidden = $('answer').hidden = true;
   setBusy(true);
-  port.postMessage({type:'ask',provider:selected,query:input.value.trim()});
+  const job = current = {provider:selected, cancelled:false};
+  const query = input.value.trim();
+  const post = msg => {
+    if (job !== current || job.cancelled) return;
+    if (msg.text) {
+      $('answer').textContent = msg.text;
+      $('copyAnswer').hidden = $('answer').hidden = false;
+    }
+    $('progress').textContent = msg.status || '';
+    $('view').hidden = !msg.done || !job.tabId;
+    if (msg.done) setBusy(false);
+  };
+  request('release').then(async () => {
+    await store.set({shotProvider:selected});
+    if (!job.cancelled) await runShot(host,shot,job.provider,query,job,post);
+  }).catch(error => post({done:true,status:error.message || 'Could not complete this request.'}));
 };
-port.onMessage.addListener(msg => {
-  if (msg.type === 'ready') {
-    $('crop').src = $('large').src = msg.image;
-    if (msg.theme) document.documentElement.dataset.theme = msg.theme;
-    ready = true;
-    input.disabled = false;
-    choose(Object.hasOwn(names,msg.provider) ? msg.provider : 'chatgpt');
-    setBusy(false);
-    return;
-  }
-  if (msg.text) {
-    $('answer').textContent = msg.text;
-    $('copyAnswer').hidden = $('answer').hidden = false;
-  }
-  $('progress').textContent = msg.status || '';
-  $('view').hidden = !msg.view;
-  if (msg.done) setBusy(false);
-});
-port.onDisconnect.addListener(()=>{
-  clearInterval(heartbeat);
-  ready = false;
+
+// This document lives in a browser-owned view. The source page never
+// receives a copy of the screenshot, the query or the provider response.
+async function begin() {
+  const tab = await host.active();
+  const preview = $('screen');
+  preview.src = await request('snapshot');
+  await preview.decode();
+  const box = await selectArea();
+  if (!box || box.w < 4 || box.h < 4) return closeCard();
+  shot = {...tab, image:await crop(preview.src,box)};
+  preview.remove();
+  region = box;
+  document.documentElement.dataset.theme = (await store.get('appearance')).appearance?.theme || 'dark';
+  const provider = (await store.get('shotProvider')).shotProvider;
+  ready = true;
+  card.hidden = input.disabled = false;
+  choose(Object.hasOwn(names,provider) ? provider : 'chatgpt');
   setBusy(false);
-  $('view').hidden = true;
-  $('result').hidden = false;
-  $('progress').textContent = 'This capture expired. Press Alt+Shift+S to try again.';
-});
+  await resize();
+  new ResizeObserver(() => resize().catch(closeCard)).observe(card);
+  input.focus();
+}
+begin().catch(closeCard);
