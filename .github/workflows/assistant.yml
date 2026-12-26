@@ -29,6 +29,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Locate earlier patches that touch the native assistant integration points
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd patches
+          sed -n 's/^--- a\///p' helium/core/ask-chatgpt.patch | while read -r source; do
+            echo "$source"
+            git grep -l -Fx -- "--- a/$source" -- '*.patch' | sed 's/^/Dependency /'
+          done
       - name: Check routing, privacy, and browser actions
         run: node --test devutils/tests/helium_assistant.test.mjs
       - name: Check the real DOM in a clean local Chrome profile
