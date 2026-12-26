@@ -274,7 +274,38 @@ jobs:
           $tail = [System.Collections.Generic.Queue[string]]::new()
           $next = Get-Date
           $diagnostics = 0
-          python -c "from scripts import gn; gn.autoninja(gn.RELEASE_TARGETS, jobs=3, timeout=$seconds)" 2>&1 |
+          # Prioritize the changed translation units. Use GN's actual outputs,
+          # keeping the same time budget and checkpoint policy as the full build.
+          $compile = @'
+          import re, subprocess, sys, time
+          from scripts import gn
+          deadline = time.monotonic() + int(sys.argv[1])
+          def build(targets):
+              gn.autoninja(targets, jobs=3, timeout=max(1, int(deadline-time.monotonic())))
+          objects = set()
+          if not (gn.OUT_DIR / 'helium-native-compiled').exists():
+              inputs = [
+                  'ui/views/frame/helium_assistant.cc', 'ui/views/frame/browser_view.cc',
+                  'ui/webui/chrome_web_ui_configs.cc', 'ui/views/toolbar/toolbar_view.cc',
+                  'renderer_context_menu/render_view_context_menu.cc',
+              ]
+              for name in inputs:
+                  result = subprocess.run([r'buildtools\win\gn.exe', 'outputs', r'out\Default',
+                                           '//chrome/browser/'+name], cwd=gn.SOURCE_TREE,
+                                          text=True, capture_output=True)
+                  for line in result.stdout.splitlines():
+                      match = re.search(r'(?:^|/)(obj/[^ ]+\.obj)$',line.strip().replace(chr(92),'/'))
+                      if match and result.returncode == 0:
+                          objects.add(match.group(1))
+              if objects:
+                  print('Building native assistant first', sorted(objects))
+                  build(sorted(objects))
+                  (gn.OUT_DIR / 'helium-native-compiled').touch()
+              else:
+                  print('No individual objects reported by GN. Using the release targets.')
+          build(gn.RELEASE_TARGETS)
+          '@
+          python -c $compile $seconds 2>&1 |
             ForEach-Object {
               $line = "$_"
               $tail.Enqueue($line)
@@ -330,6 +361,30 @@ jobs:
           compression-level: 0
           retention-days: 7
           overwrite: true
+
+      - name: Smoke test the compiled new tab page with extensions disabled
+        if: steps.compile.outputs.resume == 'false'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          @'
+          from pathlib import Path
+          import subprocess, tempfile
+          out = Path('build/src/out/Default').resolve()
+          exe = next(p for p in (out/'chrome.exe',out/'helium.exe') if p.exists())
+          with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+              proc = subprocess.run([str(exe),'--headless','--disable-extensions',
+                  '--no-first-run','--no-default-browser-check','--disable-background-networking',
+                  '--allow-chrome-scheme-url','--user-data-dir='+profile,
+                  '--virtual-time-budget=3000','--dump-dom','chrome://newtab/'],
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+              html = proc.stdout.decode('utf-8',errors='replace')
+              if proc.returncode or 'id="query"' not in html or 'id="side"' not in html or html.count('<path') < 26:
+                  print(proc.stderr.decode('utf-8',errors='replace')[-1000:])
+                  raise SystemExit('Native new tab markup or JavaScript missing in a fresh profile')
+              print('PASS native new tab resources and JavaScript with extensions disabled')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Native WebUI smoke test failed.' }
 
   part02:
     needs: [prepare, part01]

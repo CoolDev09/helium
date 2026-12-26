@@ -24,13 +24,12 @@
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
-#include "chrome/browser/ui/tabs/split_tab_metrics.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "chrome/grit/browser_resources.h"
 #include "components/sessions/core/session_id.h"
-#include "components/split_tabs/split_tab_visual_data.h"
+#include "components/split_tabs/split_tab_id.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
@@ -195,6 +194,17 @@ class Surface : public base::SupportsUserData::Data,
       return;
     }
     gfx::Rect area = Active()->GetContainerBounds();
+    // Keep the ChatGPT composer unobstructed while it occupies the
+    // second pane. Anchor the assistant to the original document.
+    if (!snip && Active() == Lookup(partner)) {
+      if (auto* original_tab = Lookup(source)) {
+        const auto split = tabs()->GetSplitForTab(
+            tabs()->GetIndexOfWebContents(original_tab));
+        if (split && split == tabs()->GetSplitForTab(tabs()->active_index())) {
+          area = original_tab->GetContainerBounds();
+        }
+      }
+    }
     if (area.IsEmpty()) {
       return;
     }
@@ -427,9 +437,21 @@ class Handler : public content::WebUIMessageHandler {
       const bool window = !self->snip && data.FindBool("window").value_or(false);
       NavigateParams params(self->browser.get(), destination,
                             ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-      params.disposition = self->snip ? WindowOpenDisposition::NEW_BACKGROUND_TAB
-                           : window ? WindowOpenDisposition::NEW_WINDOW
-                                    : WindowOpenDisposition::NEW_FOREGROUND_TAB;
+      using Disposition = ui::mojom::WindowOpenDisposition;
+      params.disposition = Disposition::kNewForegroundTab;
+      if (self->snip) {
+        params.disposition = Disposition::kNewBackgroundTab;
+      } else if (window) {
+        params.disposition = Disposition::kNewWindow;
+      } else if (tab == active && ProviderOrigin(destination, "chatgpt")) {
+        const int index = self->tabs()->active_index();
+        if (!self->tabs()->IsTabPinned(index) &&
+            !self->tabs()->GetSplitForTab(index)) {
+          self->source = self->Remember(active);
+          params.source_contents = active;
+          params.disposition = Disposition::kNewSplitView;
+        }
+      }
       Navigate(&params);
       WebContents* opened = params.navigated_or_inserted_contents;
       if (window) {
@@ -443,15 +465,6 @@ class Handler : public content::WebUIMessageHandler {
         self->Own(opened, provider);
       } else if (ProviderOrigin(destination, "chatgpt")) {
         self->partner = self->Remember(opened);
-        auto* tabs = self->tabs();
-        int a = tabs->GetIndexOfWebContents(active);
-        int b = tabs->GetIndexOfWebContents(opened);
-        if (tab == active && a >= 0 && b >= 0 && !tabs->IsTabPinned(a) &&
-            !tabs->IsTabPinned(b) && !tabs->GetSplitForTab(a) &&
-            !tabs->GetSplitForTab(b) && tabs->GetActiveWebContents() == opened) {
-          tabs->AddToNewSplit({a, b}, split_tabs::SplitTabVisualData(),
-                              split_tabs::SplitTabCreatedSource::kToolbarButton);
-        }
       }
       return reply(self->Describe(opened));
     }

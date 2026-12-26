@@ -297,7 +297,9 @@ test('a capture has exactly three destinations and cannot open an arbitrary URL'
   assert.deepEqual(providers.chatgpt.origins,['https://chatgpt.com']);
   await assert.rejects(runShot({},{id:1},'constructor','private',{},()=>{}),/Choose/);
   assert.match(native,/!ProviderOrigin\(destination, provider\)/);
-  assert.match(native,/WindowOpenDisposition::NEW_BACKGROUND_TAB/);
+  assert.match(native,/ui::mojom::WindowOpenDisposition/);
+  assert.match(native,/Disposition::kNewBackgroundTab/);
+  assert.match(native,/Disposition::kNewSplitView/);
 });
 
 test('redirected, activated, previously viewed or split destinations receive nothing', async () => {
