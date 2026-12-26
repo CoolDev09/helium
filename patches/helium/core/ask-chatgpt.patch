@@ -39,7 +39,7 @@
  #include <cstdio>
  #include <memory>
  #include <optional>
-@@ -1343,9 +1345,41 @@ bool RenderViewContextMenu::IsInProgressiveWebApp() const {
+@@ -1343,9 +1345,40 @@ bool RenderViewContextMenu::IsInProgressiveWebApp() const {
            browser->GetType() == BrowserWindowInterface::TYPE_APP_POPUP);
  }
  
@@ -77,11 +77,10 @@
 +    menu_model_.AddSubMenu(kAssistantMenu, u"Assistant", &assistant_submenu_);
 +  }
 +
-+
    MaybeAppendGlicSmartSuggestionItem();
  
    const bool use_simplified_menu_for_text_selection =
-@@ -3557,6 +3591,9 @@ void RenderViewContextMenu::AppendLiveCaptionItem() {
+@@ -3557,6 +3590,9 @@ void RenderViewContextMenu::AppendLiveCaptionItem() {
  // Menu delegate functions -----------------------------------------------------
  
  bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
@@ -91,7 +90,7 @@
  #if BUILDFLAG(IS_CHROMEOS)
    // Disable context menu in locked fullscreen mode to prevent users from
    // exiting this mode (the menu is not really disabled as the user can still
-@@ -4001,6 +4038,15 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4001,6 +4037,15 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
    }
    command_executed_ = true;
  
@@ -146,11 +145,12 @@
  
  #include <stdint.h>
  
-@@ -5356,6 +5357,19 @@ const views::View* BrowserView::GetViewByElementId(
+@@ -5356,6 +5357,20 @@ const views::View* BrowserView::GetViewByElementId(
  // BrowserView, ui::AcceleratorTarget overrides:
  
  bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
-+  if (accelerator.modifiers() == (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN)) {
++  if (browser_->GetProfile()->IsRegularProfile() && !IsRunningInForcedAppMode() &&
++      accelerator.modifiers() == (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN)) {
 +    switch (accelerator.key_code()) {
 +      case ui::VKEY_A:
 +        return helium_assistant::Launch(GetActiveWebContents(), "ask");
@@ -166,7 +166,7 @@
  #if BUILDFLAG(IS_MAC)
    // Forward accelerators to ExclusiveAccessManager to handle Esc press-and-hold
    // fullscreen exit when native UI has focus on macOS (crbug.com/460745767).
-@@ -5784,6 +5798,14 @@ void BrowserView::LoadAccelerators() {
+@@ -5784,6 +5799,14 @@ void BrowserView::LoadAccelerators() {
    CHECK(focus_manager, base::NotFatalUntil::M162);
  
    // Let's fill our own accelerator table.
@@ -181,6 +181,21 @@
    const bool is_app_mode = IsRunningInForcedAppMode();
  #if BUILDFLAG(IS_CHROMEOS)
    const bool is_captive_portal_signin_window =
+@@ -5819,6 +5842,14 @@ void BrowserView::LoadAccelerators() {
+ #endif
+ 
+     ui::Accelerator accelerator(entry.keycode, entry.modifiers);
++    // The assistant owns these bindings in regular desktop windows. Do
++    // not register a second target for a platform-specific default.
++    if (!is_app_mode && browser_->GetProfile()->IsRegularProfile() &&
++        entry.modifiers == (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN) &&
++        (entry.keycode == ui::VKEY_A || entry.keycode == ui::VKEY_W ||
++         entry.keycode == ui::VKEY_S)) {
++      continue;
++    }
+     accelerator_table_[accelerator] = entry.command_id;
+ 
+     // Also register with the focus manager.
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -3,6 +3,7 @@

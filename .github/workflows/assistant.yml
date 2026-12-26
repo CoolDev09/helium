@@ -37,6 +37,16 @@ jobs:
           set -euo pipefail
           cp -R "$SOURCE_DIR" "$RUNNER_TEMP/fixture"
           cp devutils/tests/helium_assistant.browser.html "$RUNNER_TEMP/fixture/test.html"
+          # A loopback page cannot import the browser's privileged cr.js.
+          sed -i 's|chrome://resources/js/cr.js|./cr.js|' "$RUNNER_TEMP/fixture/native.js"
+          cat > "$RUNNER_TEMP/fixture/cr.js" <<'JS'
+          export async function sendWithPromise(message, op) {
+            if (message !== 'helium') throw Error('Unexpected request');
+            if (op === 'active') return {id:1,windowId:1,url:'https://example.org/',documentId:'doc'};
+            if (op === 'take') return null;
+            throw Error(op);
+          }
+          JS
           python3 -m http.server 8724 --bind 127.0.0.1 --directory "$RUNNER_TEMP/fixture" &
           server=$!
           trap 'kill "$server"' EXIT
