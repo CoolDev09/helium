@@ -16,6 +16,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
+#include "base/task/bind_post_task.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
@@ -28,6 +29,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "chrome/grit/browser_resources.h"
+#include "components/sessions/core/session_id.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/navigation_controller.h"
@@ -149,7 +151,7 @@ class Surface : public base::SupportsUserData::Data,
 
   bool Owns(WebContents* tab) const {
     return tab && web_contents() == tab && !viewed_ && tab != Active() &&
-           Lookup(source) == Active() && Document(Active()) == original &&
+           SourceValid() &&
            tab->GetVisibility() != content::Visibility::VISIBLE &&
            !tabs()->GetSplitForTab(tabs()->GetIndexOfWebContents(tab)) &&
            ProviderOrigin(tab->GetLastCommittedURL(), service);
@@ -270,7 +272,7 @@ bool Show(WebContents* tab, std::string_view task, std::u16string selection,
   if (!surface || !surface->widget || surface->widget->IsClosed()) {
     Widget::InitParams params(Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET,
                               Widget::InitParams::TYPE_POPUP);
-    params.parent = frame->GetWidget()->GetNativeView();
+    params.SetParent(frame->GetWidget());
     params.activatable = Widget::InitParams::Activatable::kYes;
     params.bounds = tab->GetContainerBounds();
     auto* widget = new Widget();
@@ -339,11 +341,11 @@ class Handler : public content::WebUIMessageHandler {
     const auto& id = args[0].GetString();
     const auto& op = args[1].GetString();
     const auto& data = args[2].GetDict();
-    WebContents* ui = web_ui()->GetWebContents();
-    auto* self = Surface::Get(ui);
-    const GURL& url = ui->GetLastCommittedURL();
+    WebContents* contents = web_ui()->GetWebContents();
+    auto* self = Surface::Get(contents);
+    const GURL& url = contents->GetLastCommittedURL();
     if (!url.SchemeIs("chrome") || url.host() != kHost ||
-        !Profile::FromBrowserContext(ui->GetBrowserContext())->IsRegularProfile()) {
+        !Profile::FromBrowserContext(contents->GetBrowserContext())->IsRegularProfile()) {
       return Fail(id);
     }
     auto reply = [this, &id](base::Value value) {
@@ -353,7 +355,7 @@ class Handler : public content::WebUIMessageHandler {
       if (op != "home" || url.path() != "/") {
         return Fail(id);
       }
-      return reply(base::Value(Show(ui, String(data, "task"),
+      return reply(base::Value(Show(contents, String(data, "task"),
                   base::UTF8ToUTF16(String(data, "text")), true)));
     }
     if (!self->widget || self->widget->IsClosed() || !self->Active() ||
@@ -388,7 +390,8 @@ class Handler : public content::WebUIMessageHandler {
       }
       self->snapshot_taken = true;
       view->CopyFromSurface(gfx::Rect(), gfx::Size(), base::Seconds(5),
-          base::BindOnce(&Handler::Captured, weak_factory_.GetWeakPtr(), id));
+          base::BindPostTaskToCurrentDefault(
+              base::BindOnce(&Handler::Captured, weak_factory_.GetWeakPtr(), id)));
       return;
     }
     if (op == "resize" && self->snip && self->snapshot_taken) {
@@ -528,6 +531,8 @@ class Handler : public content::WebUIMessageHandler {
 
 class AssistantUI : public content::WebUIController {
  public:
+  WEB_UI_CONTROLLER_TYPE_DECL();
+
   explicit AssistantUI(content::WebUI* web_ui) : WebUIController(web_ui) {
     auto* source = content::WebUIDataSource::CreateAndAdd(
         web_ui->GetWebContents()->GetBrowserContext(), kHost);
@@ -552,6 +557,8 @@ class AssistantUI : public content::WebUIController {
     web_ui->AddMessageHandler(std::make_unique<Handler>());
   }
 };
+
+WEB_UI_CONTROLLER_TYPE_IMPL(AssistantUI)
 }  // namespace
 
 void Register(content::WebUIConfigMap& configs) {

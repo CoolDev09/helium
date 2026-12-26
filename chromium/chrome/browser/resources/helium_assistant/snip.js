@@ -111,6 +111,8 @@ async function begin() {
   const box = await selectArea();
   if (!box || box.w < 4 || box.h < 4) return closeCard();
   shot = {...tab, image:await crop(preview.src,box)};
+  $('crop').src = $('large').src = shot.image;
+  preview.removeAttribute('src');
   preview.remove();
   region = box;
   document.documentElement.dataset.theme = (await store.get('appearance')).appearance?.theme || 'dark';
