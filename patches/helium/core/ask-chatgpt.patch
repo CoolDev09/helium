@@ -1,8 +1,8 @@
 --- a/chrome/browser/browser_resources.grd
 +++ b/chrome/browser/browser_resources.grd
-@@ -211,6 +211,23 @@
-         <!-- FedCM -->
-         <part file="ui/views/webid/resources/webid_resources.grdp" />
+@@ -200,6 +200,23 @@
+         <include name="IDR_IME_WINDOW_CLOSE_C" file="resources\input_ime\ime_window_close_click.png" type="BINDATA" />
+         <include name="IDR_IME_WINDOW_CLOSE_H" file="resources\input_ime\ime_window_close_hover.png" type="BINDATA" />
        </if>
 +      <if expr="not is_android">
 +        <include name="IDR_HELIUM_ACTIONS_JS" file="resources/helium_assistant/actions.js" type="BINDATA" />
@@ -39,7 +39,7 @@
  #include <cstdio>
  #include <memory>
  #include <optional>
-@@ -1343,8 +1345,38 @@ bool RenderViewContextMenu::IsInProgressiveWebApp() const {
+@@ -1339,8 +1341,38 @@
            browser->GetType() == BrowserWindowInterface::TYPE_APP_POPUP);
  }
  
@@ -78,7 +78,7 @@
  
    MaybeAppendGlicSmartSuggestionItem();
  
-@@ -3557,6 +3589,9 @@ void RenderViewContextMenu::AppendLiveCaptionItem() {
+@@ -3501,6 +3533,9 @@
  // Menu delegate functions -----------------------------------------------------
  
  bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
@@ -88,10 +88,11 @@
  #if BUILDFLAG(IS_CHROMEOS)
    // Disable context menu in locked fullscreen mode to prevent users from
    // exiting this mode (the menu is not really disabled as the user can still
-@@ -4001,6 +4036,15 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -3946,6 +3981,15 @@
+     return;
    }
    command_executed_ = true;
- 
++
 +  if (id >= kAssistantCapture && id <= kAssistantTranslate) {
 +    static constexpr auto tasks = std::to_array<std::string_view>({
 +        "capture", "summary", "ask", "explain", "check", "study",
@@ -100,13 +101,12 @@
 +                             params_.selection_text);
 +    return;
 +  }
-+
+ 
    // Process extension menu items.
    if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
-     RenderFrameHost* render_frame_host = GetRenderFrameHost();
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-@@ -572,6 +572,7 @@ class RenderViewContextMenu
+@@ -576,6 +576,7 @@
    GURL main_frame_url_;
  
    ui::SimpleMenuModel profile_link_submenu_model_;
@@ -116,15 +116,12 @@
  
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -750,10 +750,15 @@ source_set("browser_view_header") {
- }
- 
- source_set("browser_view") {
--  sources = [ "browser_view.cc" ]
-+  sources = [
-+    "browser_view.cc",
+@@ -762,10 +762,13 @@
+   sources = [
+     "../helium/zen_mode_controller.cc",
+     "browser_view.cc",
 +    "helium_assistant.cc",
-+  ]
+   ]
    public_deps = [ ":browser_view_header" ]
    deps = [
      ":app_menu_button",
@@ -143,7 +140,7 @@
  
  #include <stdint.h>
  
-@@ -5356,6 +5357,20 @@ const views::View* BrowserView::GetViewByElementId(
+@@ -5657,6 +5658,20 @@
  // BrowserView, ui::AcceleratorTarget overrides:
  
  bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
@@ -164,7 +161,7 @@
  #if BUILDFLAG(IS_MAC)
    // Forward accelerators to ExclusiveAccessManager to handle Esc press-and-hold
    // fullscreen exit when native UI has focus on macOS (crbug.com/460745767).
-@@ -5784,6 +5799,14 @@ void BrowserView::LoadAccelerators() {
+@@ -6088,6 +6103,14 @@
    CHECK(focus_manager, base::NotFatalUntil::M162);
  
    // Let's fill our own accelerator table.
@@ -179,7 +176,7 @@
    const bool is_app_mode = IsRunningInForcedAppMode();
  #if BUILDFLAG(IS_CHROMEOS)
    const bool is_captive_portal_signin_window =
-@@ -5819,6 +5842,14 @@ void BrowserView::LoadAccelerators() {
+@@ -6136,6 +6159,14 @@
  #endif
  
      ui::Accelerator accelerator(entry.keycode, entry.modifiers);
@@ -191,9 +188,9 @@
 +         entry.keycode == ui::VKEY_S)) {
 +      continue;
 +    }
+     const bool already_registered = accelerator_table_.contains(accelerator);
      accelerator_table_[accelerator] = entry.command_id;
  
-     // Also register with the focus manager.
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -3,6 +3,7 @@
@@ -204,7 +201,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -612,6 +613,16 @@ void ToolbarView::Init() {
+@@ -763,6 +764,16 @@
      overflow_button_->SetVisible(false);
    }
  
@@ -223,7 +220,7 @@
    if (!features::IsWebUIAppMenuButtonEnabled()) {
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-@@ -65,6 +65,7 @@
+@@ -66,6 +66,7 @@
  #include "components/security_interstitials/content/known_interception_disclosure_ui.h"
  #include "components/webui/user_actions/user_actions_ui.h"
  #include "content/public/browser/webui_config_map.h"
@@ -231,7 +228,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "printing/buildflags/buildflags.h"
  #include "ui/webui/buildflags.h"
-@@ -270,6 +271,9 @@ void RegisterChromeWebUIConfigs() {
+@@ -271,6 +272,9 @@
  #endif  // BUILDFLAG(IS_CHROMEOS)
  
    auto& map = content::WebUIConfigMap::GetInstance();
