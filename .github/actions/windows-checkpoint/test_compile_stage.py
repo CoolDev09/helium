@@ -33,9 +33,10 @@ class TestCompileStage(unittest.TestCase):
         compile_stage(self.gn, 300)
         self.assertTrue(self.run_gn.called)
         for args, kwargs in self.run_gn.call_args_list:
-            self.assertEqual(Path(args[0][0]), self.exe)
+            # RUNNER~1 and runneradmin can name the same Windows account folder.
+            self.assertTrue(Path(args[0][0]).samefile(self.exe))
             self.assertTrue(Path(args[0][0]).is_absolute())
-            self.assertEqual(kwargs['cwd'], self.gn.SOURCE_TREE)
+            self.assertTrue(Path(kwargs['cwd']).samefile(self.gn.SOURCE_TREE))
         self.run_gn.reset_mock()
         compile_stage(self.gn, 7200)
         self.run_gn.assert_not_called()
