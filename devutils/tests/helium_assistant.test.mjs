@@ -24,6 +24,16 @@ import {fillComposer, readContext, replaceSelection, selectedReply, runControl, 
 const native = read('chromium/chrome/browser/ui/views/frame/helium_assistant.cc');
 const component = read('patches/helium/core/ask-chatgpt.patch');
 
+test('Helium patches no longer depend on the retired assistant extension', () => {
+  const patches = new URL('patches/helium/', root);
+  for (const file of readdirSync(patches, {recursive:true})) {
+    if (!file.endsWith('.patch')) continue;
+    const additions = readFileSync(new URL(file.replaceAll('\\', '/'), patches), 'utf8')
+      .split('\n').filter(line => line.startsWith('+')).join('\n');
+    assert.doesNotMatch(additions, /\b(?:IsUserFacingComponent|kAskChatGPTId(?:Hashed)?)\b/, file);
+  }
+});
+
 test('the two search surfaces use the same three shortcuts and exact encoding', () => {
   const patch = read('patches/helium/core/search/enter-search-shortcuts.patch');
   assert.ok(patch.includes('control && !shift && !alt && !command'));

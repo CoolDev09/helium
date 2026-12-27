@@ -7,9 +7,7 @@ on:
       - chromium/chrome/browser/resources/helium_assistant/**
       - chromium/chrome/browser/ui/helium_assistant.h
       - chromium/chrome/browser/ui/views/frame/helium_assistant.cc
-      - patches/helium/ui/always-use-better-ntp.patch
-      - patches/helium/core/ask-chatgpt.patch
-      - patches/helium/core/search/enter-search-shortcuts.patch
+      - patches/helium/**/*.patch
       - devutils/tests/helium_assistant.*
       - .github/workflows/assistant.yml
   workflow_dispatch:

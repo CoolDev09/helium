@@ -44,6 +44,20 @@ class TestCompileStage(unittest.TestCase):
                          [['obj/frame/helium_assistant.obj'], self.gn.RELEASE_TARGETS,
                           self.gn.RELEASE_TARGETS])
 
+    def test_extension_consumers_are_compiled_early(self):
+        self.run_gn.side_effect = lambda args, **kw: subprocess.CompletedProcess(
+            args, 0, 'obj/test/' + Path(args[-1]).stem + '.obj\n', '')
+        compile_stage(self.gn, 300)
+        queries = {call.args[0][-1] for call in self.run_gn.call_args_list}
+        self.assertIn('//chrome/browser/ui/views/frame/helium_assistant.cc', queries)
+        self.assertIn('//extensions/browser/ui_util.cc', queries)
+        self.assertIn('//extensions/browser/api/management/management_api.cc', queries)
+        self.assertIn('//chrome/browser/extensions/api/developer_private/extension_info_generator.cc',
+                      queries)
+        priority = self.gn.autoninja.call_args_list[0].args[0]
+        for name in ('ui_util', 'management_api', 'extension_info_generator'):
+            self.assertIn(f'obj/test/{name}.obj', priority)
+
     def check_fallback(self):
         compile_stage(self.gn, 300)
         self.gn.autoninja.assert_called_once()

@@ -11,11 +11,15 @@ import time
 
 
 SOURCES = (
-    'ui/views/frame/helium_assistant.cc',
-    'ui/views/frame/browser_view.cc',
-    'ui/webui/chrome_web_ui_configs.cc',
-    'ui/views/toolbar/toolbar_view.cc',
-    'renderer_context_menu/render_view_context_menu.cc',
+    'chrome/browser/ui/views/frame/helium_assistant.cc',
+    'chrome/browser/ui/views/frame/browser_view.cc',
+    'chrome/browser/ui/webui/chrome_web_ui_configs.cc',
+    'chrome/browser/ui/views/toolbar/toolbar_view.cc',
+    'chrome/browser/renderer_context_menu/render_view_context_menu.cc',
+    # These consumers of Manifest were affected by retiring the component.
+    'extensions/browser/ui_util.cc',
+    'extensions/browser/api/management/management_api.cc',
+    'chrome/browser/extensions/api/developer_private/extension_info_generator.cc',
 )
 
 
@@ -35,7 +39,7 @@ def assistant_objects(source_tree, deadline):
             break
         try:
             result = subprocess.run(
-                [str(executable), 'outputs', r'out\Default', '//chrome/browser/' + name],
+                [str(executable), 'outputs', r'out\Default', '//' + name],
                 cwd=root, env=dict(os.environ, DEPOT_TOOLS_WIN_TOOLCHAIN='0'),
                 timeout=min(45, remaining - 5), text=True, errors='replace',
                 capture_output=True, check=False)

@@ -52,6 +52,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 2
           path: win/helium-chromium
           persist-credentials: false
       - &deps
@@ -122,6 +123,9 @@ jobs:
   prepare:
     needs: test-restore
     if: *public
+    permissions:
+      contents: read
+      actions: read
     runs-on: windows-2025
     timeout-minutes: 240
     outputs:
@@ -189,7 +193,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot enable NTFS compression for build files.' }
           Get-PSDrive -PSProvider FileSystem
 
+      # Only the direct repair of request 7 can import this short-lived cache.
+      # A later push or an expired checkpoint uses the usual clean build.
+      - name: Recover verified stage six from request 7 when compatible
+        id: recovery
+        if: github.event.before == '7330a5f48dbd81ca8a5fc108b4b5f422ab6dd0e4'
+        shell: pwsh
+        env:
+          RECOVERY_TOKEN: ${{ github.token }}
+        run: |
+          node --version
+          node ./win/helium-chromium/.github/actions/windows-checkpoint/recover.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Checkpoint recovery could not finish safely.' }
+      - name: Recompile the previously failing extension settings object
+        if: steps.recovery.outputs.restored == 'true'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          python -c "from scripts import gn; gn.autoninja(['obj/extensions/browser/browser_sources/ui_util.obj'], jobs=3)"
+          if ($LASTEXITCODE -ne 0) { throw 'Extension settings failed to compile.' }
       - name: Prepare Chromium and generate the build graph once
+        if: steps.recovery.outputs.restored != 'true'
         shell: pwsh
         run: |
           Set-Location -LiteralPath $env:HE_ROOT
