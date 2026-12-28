@@ -1,0 +1,34 @@
+# Distributed under the terms of the GPL-3.0 license.
+name: Windows screenshot delivery
+on:
+  push:
+    branches: [perplexity-search]
+    paths:
+      - devutils/tests/windows_screenshot.mjs
+      - .github/workflows/windows-screenshot.yml
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get the verified portable build from the original Windows run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh run download 52157501849 --repo CoolDev09/helium -n Helium-Windows-x64-unsigned -D "$env:RUNNER_TEMP/package"
+          if ($LASTEXITCODE) { throw 'Could not fetch the portable package.' }
+          $zip = "$env:RUNNER_TEMP/package/helium_0.23.4.1_x64-windows.zip"
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne '9FD46F53F43AF9192E557C04B410ADABC640DE17F29C31B1521BE16665DD069F') { throw 'Unexpected ZIP digest.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/test-browser"
+          "HE_BIN=$env:RUNNER_TEMP/test-browser/helium_0.23.4.1_x64-windows/chrome.exe" >> $env:GITHUB_ENV
+      - name: Exercise the native Windows screenshot view in an isolated browser
+        run: node devutils/tests/windows_screenshot.mjs
