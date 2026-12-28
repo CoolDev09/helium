@@ -5,6 +5,7 @@ on:
     branches: [perplexity-search]
     paths:
       - .github/workflows/windows-menu.yml
+      - devutils/tests/windows_screenshot.mjs
       - devutils/tests/windows_menu.ps1
       - devutils/tests/windows_menu.json
   workflow_dispatch:
@@ -42,7 +43,7 @@ jobs:
           if ($zip.Count -ne 1) { throw 'Expected one portable package.' }
           foreach ($line in Get-Content "$package/SHA256SUMS.txt") {
             $hash, $filename = $line -split '  ', 2
-            if ($filename -notmatch '^helium_[0-9.]+_x64-(windows.zip|installer.exe)$' -or
+            if ($filename -notmatch '^helium_[0-9.]+_x64-(windows\.zip|installer\.exe)$' -or
                 (Get-FileHash -LiteralPath "$package/$filename").Hash -ne $hash) { throw 'Invalid package digest.' }
             Write-Host "Verified $filename $hash"
           }
@@ -69,3 +70,42 @@ jobs:
             if ($LASTEXITCODE) { $failures += $action }
           }
           if ($failures.Count) { throw "Menu checks failed for $failures" }
+      - name: Fetch the previous installer for the same-version upgrade check
+        if: matrix.build == 10
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pin = (Get-Content -Raw devutils/tests/windows_menu.json | ConvertFrom-Json).'8'
+          $archive = "$env:RUNNER_TEMP/old.zip"
+          gh api "repos/CoolDev09/helium/actions/artifacts/$($pin.artifact)/zip" > $archive
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -ne $pin.sha256) {
+            throw 'Unexpected baseline archive.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/old"
+      - name: Verify an in-place upgrade on the disposable Windows runner
+        if: matrix.build == 10
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA/imput/Helium/Application"
+          if ((Test-Path $app) -or (Test-Path "$env:ProgramFiles/imput/Helium/Application")) {
+            throw 'Expected an empty runner.'
+          }
+          foreach ($folder in 'old','package') {
+            $installer = Get-Item "$env:RUNNER_TEMP/$folder/helium_*_x64-installer.exe" -ErrorAction Stop
+            $p = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
+            if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw "Setup failed for $folder" }
+            $version = "$app/0.23.4.1"
+            $dll = (Get-FileHash "$version/chrome.dll" -ErrorAction Stop).Hash
+            $pak = (Get-FileHash "$version/resources.pak" -ErrorAction Stop).Hash
+            Write-Host "Installed $folder browser $dll resources $pak"
+            if ($folder -eq 'old') {
+              if ($dll -ne '0593A66927B71BA62AB5E6E6B77E28D127A14BDCDECFBC6C87C04DD37222ECDA' -or
+                  $pak -ne '22116558103AD45ABD80C8F04FF7DB05080396BEB654150380BFBFDDE7EEFA3E') { throw 'Expected build 8.' }
+            } else {
+              $portable = Split-Path $env:HE_BIN
+              if ($dll -ne (Get-FileHash "$portable/chrome.dll").Hash -or
+                  $pak -ne (Get-FileHash "$portable/resources.pak").Hash) { throw 'Upgrade did not replace both files.' }
+            }
+          }
+          Write-Host 'PASS installed Build 8 and upgraded it to Build 10 at the same version.'

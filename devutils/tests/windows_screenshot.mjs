@@ -60,7 +60,7 @@ async function handle(e){
      if(issue==='login')body='<main role="dialog">Sign in to upload files</main>';
      else if(issue==='400')body='<title>Error 400 (Bad Request)</title><main>Malformed or illegal request</main>';
      else if(issue==='loading')body='<main>Waiting</main>';
-     else if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p></main>';
+     else if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p><details><summary>More colors</summary>Indigo</details></main>';
      else if(['chatgpt.com','www.perplexity.ai'].includes(u.hostname)){
        const chat=u.hostname==='chatgpt.com';
        const editor=chat ?
@@ -129,9 +129,21 @@ async function checkMenu(s) {
    `document.querySelector('#excerpt')?.value.includes('Test page for Helium') &&
     document.querySelector('#question')?.value.startsWith('Summarize')`);
  assert.equal(await read(s,'location.href'),'https://test.invalid/');
- assert.equal((await c('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,1);
+ // The native panel has its own WebContents and appears as a page target.
+ const pageURLs=async()=> (await c('Target.getTargets')).targetInfos
+     .filter(t=>t.type==='page').map(t=>t.url).sort();
+ assert.deepEqual(await pageURLs(),['chrome://helium-assistant/panel.html','https://test.invalid/']);
+ if (!selection) {
+   await read(panel,`document.getElementById('guide').click()`);
+   await waitFor(panel,`!document.getElementById('guideBar').hidden &&
+     document.getElementById('excerpt').value.includes('More colors')`);
+   await read(panel,`document.getElementById('endGuide').click()`);
+   assert.equal(await read(s,'document.querySelector("details").open'),false);
+   console.log('PASS native guided control preview and cancel');
+ }
  await read(panel,`document.querySelector('#closePanel').click()`);
  await delay(600);
+ assert.deepEqual(await pageURLs(),['https://test.invalid/']);
  assert.equal(await read(s,'document.querySelector("p").textContent'),'rainbow');
  console.log('PASS native menu, assistant preview, and source still responding',menu);
 }
