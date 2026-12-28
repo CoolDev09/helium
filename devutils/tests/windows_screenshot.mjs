@@ -5,16 +5,22 @@ import assert from 'node:assert/strict';
 import {tmpdir} from 'node:os';
 import {spawn} from 'node:child_process';
 import {resolve,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
+const menu = process.env.HE_MENU;
+if (menu) assert.ok(['ask','summary'].includes(menu));
 const exe=resolve(process.env.HE_BIN);
 const profile=fs.mkdtempSync(join(tmpdir(),'helium-fixture-'));
-const args=['--user-data-dir='+profile,'--disable-extensions','--disable-background-networking','--no-first-run','--no-default-browser-check','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND','--no-proxy-server','--remote-debugging-port=0','--window-size=1100,800','--allow-chrome-scheme-url','--force-device-scale-factor=1','--headless','about:blank'];
+const args=['--user-data-dir='+profile,'--disable-extensions','--disable-background-networking','--no-first-run','--no-default-browser-check','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND','--no-proxy-server','--remote-debugging-port=0','--window-size=1100,800','--allow-chrome-scheme-url','--force-device-scale-factor=1',...(menu ? ['--force-renderer-accessibility','--lang=en-US','--enable-logging=stderr'] : ['--headless']),'about:blank'];
 const proc=spawn(exe,args,{windowsHide:true,stdio:['ignore','ignore','pipe']});
-let died=false;
+let died=false, diagnostic='';
 proc.on('exit',(code)=>{died=true;console.log('Exit',code)});
 proc.on('error',console.error);
-proc.stderr.on('data',buf=>console.log('stderr',String(buf).slice(0,350)));
+proc.stderr.on('data',buf=>{
+  if (menu) diagnostic = (diagnostic + buf).slice(-16384);
+  if (!menu || /fatal|Unhandled IDC/i.test(buf)) console.log('stderr',String(buf).slice(0,500));
+});
 let ws,seq=0,callbacks=new Map(),issue='';
 const timer=setTimeout(()=>{proc.kill();console.error('Timed out');process.exit(1)},115000);
 function c(method,params={},sessionId) {
@@ -80,7 +86,57 @@ async function handle(e){
    else await c('Fetch.failRequest',{requestId:p.requestId,errorReason:'Aborted'},s);
  }
 }
-try {
+async function checkMenu(s) {
+ const selection = menu === 'ask';
+ await c('Page.navigate',{url:'https://test.invalid/'},s);
+ await waitFor(s,'document.querySelector("p")?.textContent==="Triangle"');
+ const point = await read(s,`(()=>{
+   const span = document.querySelector('p');
+   span.textContent='rainbow';
+   const range=document.createRange();
+   range.selectNodeContents(span);
+   getSelection().removeAllRanges();
+   if (${selection}) getSelection().addRange(range);
+   const r=range.getBoundingClientRect();
+   return {x:r.x+r.width/2, y:r.y+r.height/2, text:getSelection().toString()};
+ })()`);
+ assert.equal(point.text,selection?'rainbow':'');
+ for(const type of ['mousePressed','mouseReleased']){
+   await c('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'right',
+     buttons:type==='mousePressed'?2:0,clickCount:1},s);
+ }
+ const script=fileURLToPath(new URL('windows_menu.ps1',import.meta.url));
+ const driver=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',script,
+   '-BrowserId',String(proc.pid),'-Action',menu],{stdio:['ignore','pipe','inherit'],timeout:25000});
+ let output='';
+ driver.stdout.on('data',buf=>{output+=buf;process.stdout.write(buf);});
+ const code=await new Promise((ok,no)=>{driver.on('error',no);driver.on('close',ok);});
+ await delay(1000);
+ assert.match(output,/Invoking Assistant >/);
+ if (process.env.HE_BASELINE==='true') {
+   assert.ok(died,'The baseline browser survived. No crash reproduced.');
+   const id = selection ? 54103 : 54102;
+   assert.ok(diagnostic.includes('Unhandled IDC: '+id) ||
+     [0x80000003,0xc000001d,0xc0000409].includes(proc.exitCode>>>0),
+     'Unexpected exit '+proc.exitCode);
+   console.log('Reproduced Build 8 exit for',menu,'code',proc.exitCode);
+   return;
+ }
+ assert.equal(code,0);
+ assert.equal(died,false,'The browser exited during menu dispatch');
+ const panel=await tab(t=>t.url.includes('/panel.html'));
+ await waitFor(panel,selection ? `document.querySelector('#excerpt')?.value==='rainbow'` :
+   `document.querySelector('#excerpt')?.value.includes('Test page for Helium') &&
+    document.querySelector('#question')?.value.startsWith('Summarize')`);
+ assert.equal(await read(s,'location.href'),'https://test.invalid/');
+ assert.equal((await c('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,1);
+ await read(panel,`document.querySelector('#closePanel').click()`);
+ await delay(600);
+ assert.equal(await read(s,'document.querySelector("p").textContent'),'rainbow');
+ console.log('PASS native menu, assistant preview, and source still responding',menu);
+}
+
+async function run() {
  const port=join(profile,'DevToolsActivePort');
  for(let i=0;i<150&&!died&&!fs.existsSync(port);i++)await delay(100);
  const [number,url]=fs.readFileSync(port,'utf8').split(/\r?\n/);
@@ -96,6 +152,7 @@ try {
  const s=await tab(t=>t.type==='page'&&t.url==='about:blank');
  // Let built-in content filtering finish its first-start reload before capturing.
  await delay(8500);
+ if (menu) return checkMenu(s);
  if (process.env.HE_PROBE_BUILD8==='true') {
    await c('Page.navigate',{url:'chrome://newtab/'},s);
    await waitFor(s,`!!document.getElementById('query')`);
@@ -192,8 +249,9 @@ try {
  await delay(500);
  assert.equal((await c('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,1);
  console.log('PASS no abandoned tabs');
-} finally {
- if(ws?.readyState===1){await c('Browser.close').catch(()=>{}); ws.close();}
+}
+try { await run(); } finally {
+ if(!died && ws?.readyState===1){await c('Browser.close').catch(()=>{}); ws.close();}
  await delay(700);
  if(!died)proc.kill();
  clearTimeout(timer);

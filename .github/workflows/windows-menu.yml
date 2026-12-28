@@ -1,0 +1,49 @@
+# Distributed under the terms of the GPL-3.0 license.
+name: Windows native menu
+on:
+  push:
+    branches: [perplexity-search]
+    paths:
+      - .github/workflows/windows-menu.yml
+      - devutils/tests/windows_menu.ps1
+      - devutils/tests/windows_menu.json
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  menu:
+    if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/perplexity-search'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the pinned Windows portable package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pin = Get-Content -Raw devutils/tests/windows_menu.json | ConvertFrom-Json
+          $package = "$env:RUNNER_TEMP/package"
+          gh run download $pin.run --repo CoolDev09/helium -n Helium-Windows-x64-unsigned -D $package
+          if ($LASTEXITCODE) { throw 'Could not fetch the portable package.' }
+          $zip = @(Get-Item "$package/helium_*_x64-windows.zip")
+          if ($zip.Count -ne 1 -or (Get-FileHash -LiteralPath $zip[0].FullName).Hash -ne $pin.sha256) {
+            throw 'Unexpected Windows package.'
+          }
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath "$env:RUNNER_TEMP/test-browser"
+          $binary = Get-Item "$env:RUNNER_TEMP/test-browser/helium_*/chrome.exe" -ErrorAction Stop
+          "HE_BIN=$($binary.FullName)" >> $env:GITHUB_ENV
+          if ($pin.run -eq 52157501849) { 'HE_BASELINE=true' >> $env:GITHUB_ENV }
+      - name: Open Assistant from the actual Windows context menu
+        shell: pwsh
+        run: |
+          $failures = @()
+          foreach ($action in 'ask','summary') {
+            $env:HE_MENU = $action
+            node devutils/tests/windows_screenshot.mjs
+            if ($LASTEXITCODE) { $failures += $action }
+          }
+          if ($failures.Count) { throw "Menu checks failed for $failures" }
