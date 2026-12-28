@@ -21,8 +21,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          # The resource-only fix is specific to build 8's IPC contract.
-          ref: fee6b9af3a784b3b764491bb761dfadc9a8b3f3d
+          # Build 8 can use these resources with the original IPC contract.
+          ref: ${{ github.sha }}
       - name: Get the verified portable build from the original Windows run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,7 +34,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $zip).Hash -ne '9FD46F53F43AF9192E557C04B410ADABC640DE17F29C31B1521BE16665DD069F') { throw 'Unexpected ZIP digest.' }
           Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/test-browser"
           "HE_BIN=$env:RUNNER_TEMP/test-browser/helium_0.23.4.1_x64-windows/chrome.exe" >> $env:GITHUB_ENV
-      - name: Repack only the native screenshot scripts in a copy
+      - name: Repack only native screenshot resources in a copy
         shell: pwsh
         run: |
           $pak = Join-Path (Split-Path $env:HE_BIN) 'resources.pak'
@@ -67,6 +67,8 @@ jobs:
             throw 'Update or backup verification failed.'
           }
       - name: Exercise the native Windows screenshot view in an isolated browser
+        env:
+          HE_PROBE_BUILD8: 'true'
         run: node devutils/tests/windows_screenshot.mjs
       - name: Upload the validated update for the existing installation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

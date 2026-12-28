@@ -15,7 +15,7 @@ let died=false;
 proc.on('exit',(code)=>{died=true;console.log('Exit',code)});
 proc.on('error',console.error);
 proc.stderr.on('data',buf=>console.log('stderr',String(buf).slice(0,350)));
-let ws,seq=0,callbacks=new Map();
+let ws,seq=0,callbacks=new Map(),issue='';
 const timer=setTimeout(()=>{proc.kill();console.error('Timed out');process.exit(1)},115000);
 function c(method,params={},sessionId) {
   const id=++seq;
@@ -51,7 +51,10 @@ async function handle(e){
    let body='';
    if(p.resourceType==='Document'){
      console.log('fixture',u.href,p.frameId);
-     if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p></main>';
+     if(issue==='login')body='<main role="dialog">Sign in to upload files</main>';
+     else if(issue==='400')body='<title>Error 400 (Bad Request)</title><main>Malformed or illegal request</main>';
+     else if(issue==='loading')body='<main>Waiting</main>';
+     else if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p></main>';
      else if(['chatgpt.com','www.perplexity.ai'].includes(u.hostname)){
        const chat=u.hostname==='chatgpt.com';
        const editor=chat ?
@@ -93,6 +96,20 @@ try {
  const s=await tab(t=>t.type==='page'&&t.url==='about:blank');
  // Let built-in content filtering finish its first-start reload before capturing.
  await delay(8500);
+ if (process.env.HE_PROBE_BUILD8==='true') {
+   await c('Page.navigate',{url:'chrome://newtab/'},s);
+   await waitFor(s,`!!document.getElementById('query')`);
+   await read(s,`document.getElementById('query').value='rainbow';document.getElementById('side').click()`);
+   await delay(1600);
+   console.log('Build 8 new tab probe',await read(s,`[location.href,document.getElementById('status')?.textContent]`));
+   const overlay=(await c('Target.getTargets')).targetInfos.find(t=>t.url.includes('/panel.html'));
+   console.log('Build 8 panel appeared',!!overlay);
+   if(overlay){
+     const panel=await tab(t=>t.targetId===overlay.targetId);
+     await read(panel,`document.querySelector('#closePanel')?.click()`);
+     await delay(500);
+   }
+ }
  if (process.env.HE_TEST_SETTINGS==='true') {
    await c('Page.navigate',{url:'chrome://settings/appearance'},s);
    const deep = `(function find(root){
@@ -142,6 +159,18 @@ try {
  await waitFor(popup,'!document.getElementById("card").hidden');
  console.log('Card',await read(popup,'document.body.innerText'));
  await delay(800);
+ for(const [provider,mode,expect] of [['perplexity','login','Sign in to Perplexity'],['google','400','400'],['chatgpt','loading','Cancelled']]){
+   issue=mode;
+   await read(popup,`document.querySelector('[data-provider="${provider}"]').click();document.getElementById("queryShot").value="rainbow";document.getElementById("sendShot").click()`);
+   if(mode==='loading'){
+     await waitFor(popup,'!document.getElementById("view").hidden');
+     await read(popup,'document.getElementById("cancel").click()');
+   }
+   await waitFor(popup,`!document.getElementById("retry").hidden && document.getElementById("progress").innerText.includes("${expect}")`);
+   assert.ok(await read(popup,`document.getElementById("queryShot").value==="rainbow" && document.getElementById("crop").naturalWidth===200`));
+   console.log('PASS native recoverable screenshot',mode);
+ }
+ issue='';
  for(const provider of ['chatgpt','perplexity','google']){
   await read(popup,`document.querySelector('[data-provider="${provider}"]').click(); document.getElementById("queryShot").focus()`);
   await read(popup,'document.getElementById("queryShot").select()');

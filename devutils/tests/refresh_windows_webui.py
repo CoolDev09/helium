@@ -1,6 +1,6 @@
 # Copyright 2026 Helium fork contributors.
 # Distributed under the terms of the GPL-3.0 license.
-"""Refresh only three native WebUI resources in the verified Windows build 8 pack."""
+"""Refresh native screenshot WebUI resources in the verified Windows build 8 pack."""
 
 import gzip
 import hashlib
@@ -10,7 +10,15 @@ import sys
 
 ORIGINAL = '22116558103ad45abd80c8f04ff7db05080396beb654150380bfbfdde7eefa3e'
 ROOT = Path(__file__).resolve().parents[2] / 'chromium/chrome/browser/resources/helium_assistant'
-FILES = {13550: 'actions.js', 13560: 'providers.js', 13562: 'snip.js'}
+MARKERS = {13561: b'id="queryShot"', 13563: b'.snip #card'}
+FILES = {
+    13550: 'actions.js',
+    13557: 'native.js',
+    13560: 'providers.js',
+    13561: 'snip.html',
+    13562: 'snip.js',
+    13563: 'ui.css'
+}
 
 
 def unpack(buf):
@@ -36,7 +44,8 @@ def refresh(buf):
     result = bytearray(header)
     originals = resources.copy()
     for number, name in FILES.items():
-        if b'Helium fork contributors' not in gzip.decompress(resources[number]):
+        marker = MARKERS.get(number, b'Helium fork contributors')
+        if marker not in gzip.decompress(resources[number]):
             raise ValueError(name)
         resources[number] = gzip.compress((ROOT / name).read_bytes().replace(b'\r\n', b'\n'),
                                           mtime=0)
