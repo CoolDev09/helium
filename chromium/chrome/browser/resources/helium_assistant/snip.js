@@ -92,11 +92,12 @@ $('askShot').onsubmit = event => {
       $('copyAnswer').hidden = $('answer').hidden = false;
     }
     $('progress').textContent = msg.status || '';
-    $('view').hidden = !msg.done || !job.tabId;
+    $('view').hidden = !job.tabId;
+    $('view').title = 'Open '+names[job.provider]+' and stop automatic delivery';
     if (msg.done) setBusy(false);
   };
   request('release').then(async () => {
-    await store.set({shotProvider:selected});
+    await store.set({shotProvider:selected}).catch(() => {});
     if (!job.cancelled) await runShot(host,shot,job.provider,query,job,post);
   }).catch(error => post({done:true,status:error.message || 'Could not complete this request.'}));
 };

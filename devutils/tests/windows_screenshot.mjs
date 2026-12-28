@@ -44,7 +44,6 @@ async function waitFor(s,expr,count=80){
 }
 async function handle(e){
  const {method,params:p,sessionId:s}=e;
- if(['Target.targetCreated','Target.targetDestroyed','Target.targetCrashed','Target.targetInfoChanged','Target.detachedFromTarget','Inspector.detached','Inspector.targetCrashed','Page.frameNavigated','Page.frameDetached','Page.javascriptDialogOpening'].includes(method))console.log('event',method,JSON.stringify(p).slice(0,320));
  if(method==='Runtime.exceptionThrown')console.log('ERROR',p.exceptionDetails.exception?.description||p.exceptionDetails.text);
  if(method==='Runtime.consoleAPICalled')console.log('log',p.args.map(a=>String(a.value).slice(0,220)));
  if(method==='Fetch.requestPaused'){
@@ -54,7 +53,22 @@ async function handle(e){
      console.log('fixture',u.href,p.frameId);
      if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p></main>';
      else if(['chatgpt.com','www.perplexity.ai'].includes(u.hostname)){
-       body='<!doctype html><main><form><textarea id="'+(u.hostname==='chatgpt.com'?'prompt-textarea':'ask-input')+'"></textarea><input type="file" accept="image/*"><button data-testid="send-button" type="submit">Send</button></form></main><script>const file=document.querySelector("input"),field=document.querySelector("textarea"); file.onchange=()=>{const x=document.createElement("button"); x.setAttribute("aria-label","Remove file");x.textContent=file.files[0].name;file.parentNode.append(x)};document.querySelector("form").onsubmit=async e=>{e.preventDefault();const pic=await createImageBitmap(file.files[0]); const el=document.createElement("div"); el.className="prose"; el.setAttribute("data-message-author-role","assistant");el.textContent="Reply "+field.value+" "+pic.width+"x"+pic.height;document.querySelector("main").append(el)};</script>';
+       const chat=u.hostname==='chatgpt.com';
+       const editor=chat ?
+         '<textarea id="mobile-composer-prompt" aria-label="Chat with ChatGPT"></textarea>' :
+         '<div><div><div contenteditable="true" role="textbox" data-lexical-editor="true" aria-label="Ask anything…"></div></div></div>';
+       const file=chat ? '<input hidden type="file" multiple accept="image/*" id="octane-mobile-composer-photos-input">' :
+         '<input hidden multiple type="file" accept=".pdf,.doc,.png,.jpg">';
+       const send='<button type="submit" aria-label="'+(chat?'Send message':'Submit')+'">Send</button>';
+       body='<!doctype html><main><img src="blob:example" width=20 height=20><form>'+editor+
+         (chat?file:'')+send+'</form>'+(chat?'':file)+'</main>'+
+         '<script>const field=document.querySelector("textarea,[role=textbox]"),file=document.querySelector("input"),form=document.querySelector("form");'+
+         'let promptText="",ready=false,sends=0,uploads=0;'+
+         'field.oninput=()=>promptText=field.value??field.innerText;'+
+         'file.onchange=()=>{uploads++;const x=document.createElement("button");x.type="button";x.setAttribute("aria-label","Remove screenshot.png");x.textContent="Remove";form.append(x);'+
+         'x.setAttribute("aria-busy","true");setTimeout(()=>{x.removeAttribute("aria-busy");ready=true},1200)};'+
+         'form.onsubmit=async e=>{e.preventDefault();sends++;const pic=await createImageBitmap(file.files[0]); const el=document.createElement("div"); el.className="prose"; el.setAttribute("data-message-author-role","assistant");'+
+         'el.textContent=ready&&uploads===1&&sends===1?"Reply "+promptText+" "+pic.width+"x"+pic.height:"Unexpected send";document.querySelector("main").append(el)};</script>';
      } else if(u.hostname==='www.google.com'){
        body=u.pathname==='/'?'<input type=file accept="image/*" name=encoded_image onchange="location.href=\'/search?photo=1\'">':'<form action="/search"><input name="q" placeholder="Add to your search"></form><main id="rso"><div class="VwiC3b">Matching image description for '+u.searchParams.get('q')+'</div></main>';
      }
@@ -75,7 +89,7 @@ try {
    else handle(e).catch(err=>console.log('Event',err.message));
  };
  console.log((await c('Browser.getVersion')).product);
- await c('Target.setDiscoverTargets',{discover:true});await c('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
+ await c('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
  const s=await tab(t=>t.type==='page'&&t.url==='about:blank');
  // Let built-in content filtering finish its first-start reload before capturing.
  await delay(8500);
@@ -84,28 +98,18 @@ try {
  console.log('Ready');
  await delay(1600);
  for (const type of ['rawKeyDown','keyUp'])await c('Input.dispatchKeyEvent',{type,modifiers:9,key:'S',code:'KeyS',windowsVirtualKeyCode:83,nativeVirtualKeyCode:83},s);
- let popup;
- try {popup=await tab(t=>t.url.includes('/snip.html'));} catch {
-   console.log('Trying the native panel command');
-   await c('Page.navigate',{url:'chrome://helium-assistant/'},s);
-   await waitFor(s,'document.getElementById("landscape")?.childElementCount>0');
-   await read(s,'document.getElementById("side").click()');
-   const panel=await tab(t=>t.url.includes('/panel.html'));
-   await c('Page.navigate',{url:'https://test.invalid/'},s);
-   await waitFor(s,'document.querySelector("h1")?.innerText==="Test page for Helium"');
-   await delay(1000);
-   await read(panel,'document.getElementById("capture").click()');
-   popup=await tab(t=>t.url.includes('/snip.html'));
- }
- console.log('snip',await read(popup,'document.body.innerText'));
+ const popup=await tab(t=>t.url.includes('/snip.html'));
  await waitFor(popup,'document.querySelector("dialog[open]")');
  for(const [type,x,y] of [['mousePressed',80,80],['mouseMoved',280,200],['mouseReleased',280,200]])await c('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1},popup);
  await waitFor(popup,'!document.getElementById("card").hidden');
  console.log('Card',await read(popup,'document.body.innerText'));
- await read(popup,`(()=>{const orig=chrome.send;chrome.send=function(n,a){console.log('call',a[0],a[1],a[2]?.url,a[2]?.id);return orig.call(chrome,n,a)};const cb=cr.webUIResponse;cr.webUIResponse=function(i,s,v){console.log('response',i,s,typeof v==='object'?Object.keys(v||{}).join(','):String(v).slice(0,100));return cb.call(cr,i,s,v)};addEventListener('pagehide',()=>console.log('card unloaded'));})()`);
  await delay(800);
  for(const provider of ['chatgpt','perplexity','google']){
-  await read(popup,`document.querySelector('[data-provider="${provider}"]').click(); document.getElementById("queryShot").value='test-${provider}'; document.getElementById('sendShot').click()`);
+  await read(popup,`document.querySelector('[data-provider="${provider}"]').click(); document.getElementById("queryShot").focus()`);
+  await read(popup,'document.getElementById("queryShot").select()');
+  await c('Input.insertText',{text:'test-'+provider},popup);
+  for (const type of ['rawKeyDown','keyUp']) await c('Input.dispatchKeyEvent',
+    {type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13},popup);
   let last='';
   for(let i=0;i<85;i++){
     await delay(200);
@@ -113,14 +117,14 @@ try {
     if(last!==String(t))console.log(provider,t);
     last=String(t);if(!t[2])break;
   }
-  assert.ok(last.includes("test-"+provider), 'No matching reply: '+last);
+  assert.ok(last.includes("test-"+provider)&&last.endsWith('false'), 'No matching reply: '+last);
   if (provider!=='google') assert.ok(last.includes("200x120"), 'Missing crop: '+last);
   console.log('PASS native handoff and inline answer',provider);
  }
-} catch (error) {
- await delay(2000);
- console.log('Post-failure tabs',JSON.stringify(await c('Target.getTargets')).slice(0,1600));
- throw error;
+ await read(popup,'document.getElementById("dismiss").click()');
+ await delay(500);
+ assert.equal((await c('Target.getTargets')).targetInfos.filter(t=>t.type==='page').length,1);
+ console.log('PASS no abandoned tabs');
 } finally {
  if(ws?.readyState===1){await c('Browser.close').catch(()=>{}); ws.close();}
  await delay(700);

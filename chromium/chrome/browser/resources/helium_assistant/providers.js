@@ -29,7 +29,7 @@ export async function runShot(host, shot, id, query, job, post) {
   const target = await host.open(service.url,{provider:id});
   job.tabId = target.id;
   const token = crypto.randomUUID();
-  let phase = 'attach', started = Date.now(), previous = '', stable = 0;
+  let phase = 'ready', started = Date.now(), previous = '', stable = 0;
   let attempts = 0;
   while (!job.cancelled) {
     const tab = await host.tab(target.id);
@@ -39,12 +39,18 @@ export async function runShot(host, shot, id, query, job, post) {
       job.viewed = true;
       throw new Error('The provider tab is in use. Continue there.');
     }
-    if (Date.now()-started > (phase === 'read' ? 120000 : 30000)) {
+    if (Date.now()-started > (phase === 'read' ? 120000 : phase === 'submit' ? 60000 : 30000)) {
       if (previous) { post({text:previous,done:true,status:'Partial reply. Check the provider tab.'}); return; }
-      throw new Error(phase==='submit' ? 'Could not confirm the attachment. Your question was not sent.' :
-        'No response yet. Check the provider tab for sign-in or upload issues.');
+      const issue = {
+        ready:'The upload controls did not appear. Check the tab for sign-in or a prompt.',
+        attach:'The upload controls changed. Check the tab before trying again.',
+        submit:'The image upload or Send button was not ready. Your question was not sent.',
+        refine:'Lens did not offer a question box. Only the image may have arrived.',
+        read:'No reply detected. Check the tab before retrying to avoid a duplicate.'
+      };
+      throw new Error(service.name+' · '+issue[phase]);
     }
-    if (!tab.url || tab.pendingUrl || tab.status === 'loading' || tab.url === 'about:blank') {
+    if (!tab.url || tab.pendingUrl || tab.url === 'about:blank') {
       await pause(400);
       continue;
     }
@@ -56,12 +62,13 @@ export async function runShot(host, shot, id, query, job, post) {
     try {
       if (job.cancelled || job.viewed) return;
       const frame = await host.page(tab, 'providerStep',
-        [id,browserPhase,token,question,sendImage ? shot.image : null]);
+        [id,browserPhase,token,phase === 'ready' ? '' : question,sendImage ? shot.image : null]);
       result = frame?.result;
       if (!result) throw new Error('No script response.');
     } catch {
       // Lens can unload the document while its file-change or form handler runs.
-      if (id==='google' && sendImage) result = {next:question ? 'refine' : 'read'};
+      if (phase==='ready' && ++attempts < 5) result = {wait:true};
+      else if (id==='google' && sendImage) result = {next:question ? 'refine' : 'read'};
       else if (id==='google' && phase==='refine') result = {next:'read'};
       else if (readOnly && ++attempts < 4) result = {wait:true};
       else throw new Error('The provider page changed. Check its tab before trying again.');
@@ -71,7 +78,10 @@ export async function runShot(host, shot, id, query, job, post) {
     if (result.next) {
       phase = result.next;
       started = Date.now();
-      post({status:phase==='read' ? 'Waiting for an answer…' : 'Attaching screenshot…'});
+      attempts = 0;
+      const label = {attach:'Attaching screenshot…', submit:'Checking image and question…',
+        refine:'Adding your question to Lens…', read:'Waiting for an answer…'};
+      post({status:label[phase]});
     } else if (result.text) {
       const changed = previous !== result.text;
       if (changed || result.streaming) stable = Date.now();
@@ -83,6 +93,6 @@ export async function runShot(host, shot, id, query, job, post) {
         return;
       }
     }
-    await pause(readOnly ? 700 : 450);
+    await pause(phase === 'attach' && result.next ? 160 : readOnly ? 700 : 450);
   }
 }

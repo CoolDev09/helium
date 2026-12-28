@@ -336,3 +336,37 @@ test('the image bridge fails closed for login pages, wrong origins and existing 
     assert.ok(providerStep('chatgpt','attach','nonce','prompt','data:image/png;base64,AAA=').error);
   }
 });
+
+test('provider readiness sends no data and delivery waits for a verified attachment', async t => {
+  const target = {id:2,url:'https://chatgpt.com/',windowId:5,status:'loading',active:false};
+  const source = {id:1,windowId:5,active:true,image:'data:image/png;base64,AA=='};
+  const sent = [], job = {};
+  const host = {
+    open:async()=>target,
+    tab:async id=>id===1 ? source : target,
+    async page(tab,action,[provider,phase,token,query,image]) {
+      sent.push({phase,query,image});
+      if (phase==='ready') return {result:{next:'attach'}};
+      if (phase==='attach') return {result:{next:'submit'}};
+      return {result:{error:'Upload rejected'}};
+    }
+  };
+  await assert.rejects(runShot(host,source,'chatgpt','identify',job,()=>{}),/Upload rejected/);
+  assert.deepEqual(sent,[
+    {phase:'ready',query:'',image:null},
+    {phase:'attach',query:'identify',image:source.image},
+    {phase:'submit',query:'identify',image:null}
+  ]);
+});
+
+test('a sign-in-only ChatGPT composer cannot receive a question or image', t=>{
+  const locked = {querySelector:sel=>sel.includes('log in')?{}:null};
+  const field = {tagName:'TEXTAREA',isConnected:true,checkVisibility:()=>true,
+    getClientRects:()=>[1],getAttribute:()=>null,closest:()=>locked,value:''};
+  globalThis.location=new URL('https://chatgpt.com/');
+  globalThis.document={readyState:'complete',querySelectorAll:s=>s.includes('#mobile-composer-prompt')?[field]:[]};
+  t.after(()=>{delete globalThis.location;delete globalThis.document;});
+  assert.match(providerStep('chatgpt','ready','token','',null).error,/Sign in/);
+  assert.equal(field.value,'');
+  assert.equal(globalThis.heliumScreenshot,undefined);
+});

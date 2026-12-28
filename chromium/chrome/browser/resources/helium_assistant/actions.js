@@ -106,7 +106,8 @@ export async function fillComposer(path, text, image) {
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   for (let i = 0; i < 60; i++) {
     if (!allowed()) return 'away';
-    const field = document.querySelector('#prompt-textarea');
+    const field = document.querySelector('#prompt-textarea') ||
+      document.querySelector('#mobile-composer-prompt,textarea[aria-label="Chat with ChatGPT" i],textarea[placeholder="Ask ChatGPT" i]');
     if (!field || !field.checkVisibility({visibilityProperty:true, opacityProperty:true}) ||
         (!field.isContentEditable && field.tagName !== 'TEXTAREA')) {
       await wait(125);
@@ -258,45 +259,89 @@ export function providerStep(id, phase, token, question, image) {
     if (input) {
       input.files = data.files;
       input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
-      input.dispatchEvent(new Event('change',{bubbles:true}));
+      input.dispatchEvent(new Event('change',{bubbles:true,composed:true}));
     }
     return data;
   };
-  const attachment = 'button[data-testid*="remove-file"], [data-testid="attachment"], [aria-label*="remove file" i], [aria-label*="remove attachment" i], [aria-label*="remove image" i], [aria-label*="delete file" i], img[src^="blob:"], img[alt="screenshot.png"], [title="screenshot.png"]';
+  const attachment = [
+    '[data-testid*="remove-file"]','[data-testid="attachment"]','[data-testid="file-thumbnail"]',
+    '[aria-label*="remove file" i]', '[aria-label*="remove attachment" i]',
+    '[aria-label*="remove image" i]', '[aria-label*="remove photo" i]',
+    '[aria-label*="remove screenshot.png" i]', '[aria-label*="delete file" i]',
+    'img[src^="blob:"]','img[alt="screenshot.png"]','[title="screenshot.png"]'
+  ].join(',');
+  const editor = () => find(chat ? '#prompt-textarea, #mobile-composer-prompt, textarea[aria-label="Chat with ChatGPT" i], textarea[placeholder="Ask ChatGPT" i], [contenteditable=true][aria-label="Chat with ChatGPT" i]' :
+    '#ask-input,[data-lexical-editor=true][contenteditable=true],textarea[placeholder*="ask" i],[contenteditable=true][role=textbox]');
+  const controls = field => {
+    const form = field.closest('form,[data-testid="composer"]');
+    if (form) return form;
+    // The Lexical editor and the submit button can be in sibling wrappers.
+    let root = field.parentElement;
+    for (let i=0; i<6 && root && root !== document.body; i++,root=root.parentElement) {
+      if (one('button,[role=button]',root)) return root;
+    }
+    return field.parentElement;
+  };
+  const picker = root => {
+    const files = all('input[type=file]',root).filter(el => !el.hasAttribute('capture') &&
+      !/camera/i.test(el.id) && !el.disabled && (!el.accept ||
+        el.accept.split(',').some(t=>/^(image\/(\*|png)|\.png|\*\/\*)$/i.test(t.trim()))));
+    return files.find(el=>/photos|upload-files/i.test(el.id)) ||
+      files.find(el=>el.accept) || files.find(el=>el.multiple);
+  };
+  const hasImage = root => !!find(attachment,root) || root.innerText?.includes('screenshot.png');
+  const isBusy = root => !!find('[role=progressbar],[aria-busy=true],[data-uploading=true],[aria-label*="uploading" i]',root);
+  const loggedOut = {error:'Sign in to '+(chat?'ChatGPT':'Perplexity')+' in Helium to attach images. Then try again.'};
   if (find('input[type="password"],iframe[src*="challenges.cloudflare.com"],iframe[title*="recaptcha" i]')) return blocked;
 
-  if (phase === 'attach') {
-    if (!first || already?.attached || !image?.startsWith('data:image/png;base64,')) return blocked;
+  // Probe without the crop or query until the actual composer has mounted.
+  if (phase === 'ready' || phase === 'attach') {
+    if (!first || already?.attached) return blocked;
+    if (document.readyState === 'loading') return wait;
     if (google) {
-      const file = one('input[type=file][name="encoded_image"], input[type=file][accept*="image"]');
+      let file = one('input[type=file][name="encoded_image"]');
       if (!file) {
         const launch = find('[aria-label="Search by image" i],[title="Search by image" i]');
         if (launch && !already) {
           globalThis.heliumScreenshot = {token};
           launch.click();
+          return wait;
         }
-        return wait;
+        file = one('[role=dialog] input[type=file][accept*="image"]');
       }
+      if (!file) return wait;
       if (file.files.length || file.disabled) return blocked;
+      if (phase === 'ready') return {next:'attach'};
+      if (!image?.startsWith('data:image/png;base64,')) return blocked;
       globalThis.heliumScreenshot = {token,attached:true};
       inputFiles(file);
       return {next:question ? 'refine' : 'read'};
     }
-    const field = find(chat ? '#prompt-textarea' :
-      '#ask-input,[data-lexical-editor="true"][contenteditable="true"],textarea[placeholder*="ask" i],[contenteditable="true"][role="textbox"]');
+    const field = editor();
     if (!field || disabled(field) || field.readOnly ||
         (field.tagName !== 'TEXTAREA' && !field.isContentEditable)) return wait;
-    if (normalize(contents(field)) || find(responseSelector) || find(attachment)) {
+    const composer = controls(field);
+    if (one('[aria-label*="add files" i][aria-label*="log in" i], [aria-label*="attach" i][aria-label*="sign in" i]',composer)) return loggedOut;
+    const file = picker(composer) || picker(document);
+    if (normalize(contents(field)) || find(responseSelector) || hasImage(composer) || file?.files.length) {
       return {error:'A draft or conversation is already open. Nothing was replaced.'};
     }
-    const composer = field.closest('form') || field.closest('[data-testid="composer"]') || field.parentElement;
+    if (phase === 'ready') return {next:'attach'};
+    if (!image?.startsWith('data:image/png;base64,') || !question) return blocked;
     field.focus({preventScroll:true});
-    if (document.activeElement !== field || normalize(contents(field)) ||
-        !document.execCommand('insertText',false,question)) return {error:'Could not fill the question.'};
+    if (document.activeElement !== field || normalize(contents(field))) {
+      return {error:'Could not focus the question box. Check the provider tab.'};
+    }
+    // Use the native setter so controlled textareas receive a real value change.
+    if (field.tagName === 'TEXTAREA') {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,question);
+      field.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertText',data:question}));
+    } else {
+      document.execCommand('insertText',false,question);
+    }
+    if (normalize(contents(field)) !== normalize(question)) return {error:'Could not fill the question. No image was attached.'};
     globalThis.heliumScreenshot = {token, attached:true, field, composer};
-    const file = one('input[type=file][accept*="image"],input[type=file][multiple]',composer) ||
-      one('input[type=file][accept*="image"]');
-    if (file && !file.disabled && !file.files.length) inputFiles(file);
+    if (file?.isConnected) inputFiles(file);
     else {
       const paste = new ClipboardEvent('paste',{clipboardData:inputFiles(),bubbles:true,cancelable:true,composed:true});
       field.dispatchEvent(paste);
@@ -306,17 +351,23 @@ export function providerStep(id, phase, token, question, image) {
 
   if (phase === 'submit') {
     if (google || !first || already?.token !== token || !already.attached || already.submitted) return blocked;
-    const {field,composer} = already;
-    if (!visible(field) || normalize(contents(field)) !== normalize(question)) {
+    const field = editor();
+    if (!field || normalize(contents(field)) !== normalize(question)) {
       return {error:'The draft changed. Check the provider tab.'};
     }
-    // Never send the question on its own if attachment failed.
-    if (!find(attachment) && !composer.innerText.includes('screenshot.png')) return wait;
-    if (find('[role=progressbar], [aria-busy=true]',composer)) return wait;
-    const selector = chat ? 'button[data-testid="send-button"],button[aria-label="Send prompt" i],button#composer-submit-button' :
-      'button[aria-label="Submit" i],button[aria-label="Send" i],button[data-testid="submit-button"],button[aria-label="Submit query" i]';
-    const send = find(selector,composer) || find(selector) || find('button[type=submit]',composer);
-    if (disabled(send)) return wait;
+    const composer = controls(field);
+    if (composer !== already.composer && field !== already.field) return blocked;
+    const alert = text(find('[role=alert]'));
+    if (/sign in|log in/i.test(alert)) return loggedOut;
+    if (/upload failed|failed to upload|file too large|upload limit|unsupported file/i.test(alert)) {
+      return {error:'The service rejected the image. Check the provider tab. Nothing was submitted.'};
+    }
+    // A blob avatar or a file on another form cannot authorize a send.
+    if (!hasImage(composer) || isBusy(composer)) return wait;
+    const selector = chat ? 'button[data-testid="send-button"],button[aria-label="Send prompt" i],button[aria-label="Send message" i],button[aria-label="Send" i],button#composer-submit-button' :
+      'button[aria-label="Submit" i],button[aria-label="Send" i],button[data-testid="submit-button"],button[aria-label="Submit query" i],button[aria-label="Submit question" i],button[aria-label="Send message" i]';
+    const send = find(selector,composer) || find('button[type=submit]',composer);
+    if (disabled(send) || /voice|dicta|record|stop/i.test(send.getAttribute('aria-label')||'')) return wait;
     if (find(responseSelector)) return blocked;
     already.submitted = true;
     send.click();

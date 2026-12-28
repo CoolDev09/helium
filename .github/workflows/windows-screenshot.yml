@@ -5,6 +5,8 @@ on:
     branches: [perplexity-search]
     paths:
       - devutils/tests/windows_screenshot.mjs
+      - devutils/tests/refresh_windows_webui.py
+      - devutils/tests/Apply-Screenshot-Fix.cmd
       - .github/workflows/windows-screenshot.yml
   workflow_dispatch:
 permissions:
@@ -30,5 +32,25 @@ jobs:
           if ((Get-FileHash -LiteralPath $zip).Hash -ne '9FD46F53F43AF9192E557C04B410ADABC640DE17F29C31B1521BE16665DD069F') { throw 'Unexpected ZIP digest.' }
           Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP/test-browser"
           "HE_BIN=$env:RUNNER_TEMP/test-browser/helium_0.23.4.1_x64-windows/chrome.exe" >> $env:GITHUB_ENV
+      - name: Repack only the native screenshot scripts in a copy
+        shell: pwsh
+        run: |
+          $pak = Join-Path (Split-Path $env:HE_BIN) 'resources.pak'
+          python devutils/tests/refresh_windows_webui.py $pak
+          if ($LASTEXITCODE) { throw 'WebUI packaging failed.' }
+          $fix = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/screenshot-fix"
+          Copy-Item -LiteralPath $pak -Destination $fix.FullName
+          $digest = (Get-FileHash -LiteralPath $pak).Hash
+          $apply = (Get-Content -Raw devutils/tests/Apply-Screenshot-Fix.cmd).Replace('PACKAGE_DIGEST',$digest)
+          [IO.File]::WriteAllText("$fix/Apply-Screenshot-Fix.cmd", ($apply -replace "\r?\n","`r`n"), [Text.Encoding]::ASCII)
+          "Browser source 1b403bc7ee1365e55f4900dbd3c189d54cb05652 with screenshot resources from $env:GITHUB_SHA" > "$fix/BUILD.txt"
+          "$digest  resources.pak" > "$fix/SHA256SUMS.txt"
       - name: Exercise the native Windows screenshot view in an isolated browser
         run: node devutils/tests/windows_screenshot.mjs
+      - name: Upload the validated update for the existing installation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Helium-Screenshot-Fix-x64
+          path: ${{ runner.temp }}/screenshot-fix/
+          if-no-files-found: error
+          retention-days: 30
