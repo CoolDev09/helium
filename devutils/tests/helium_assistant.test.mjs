@@ -461,7 +461,7 @@ test('surface provider failures before sending or testing for a changed draft', 
   assert.match(providerStep('google','read','unique','rainbow',null).error,/400/);
 });
 
-function shotFixture(t, provider, respond) {
+function shotFixture(t, provider, respond, timeout) {
   let time = 1000;
   t.mock.method(Date, 'now', () => time);
   t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
@@ -470,7 +470,7 @@ function shotFixture(t, provider, respond) {
   });
   const source = {id:1,windowId:5,active:true,image:'data:image/png;base64,AA=='};
   const target = {id:2,windowId:5,active:false,documentId:'initial',url:providers[provider].url};
-  const calls = [], updates = [], job = {};
+  const calls = [], updates = [], job = {timeout};
   const host = {
     open: async () => target,
     tab: async id => id===source.id ? source : target,
@@ -530,4 +530,107 @@ test('a delayed Lens rejection after an upload surfaces once and never resends t
   assert.equal(calls.filter(c=>c.image).length,1);
   assert.equal(calls.at(-1).phase,'refine');
   assert.ok(!updates.some(m=>m.done||m.text));
+});
+
+test('ChatGPT uses a separate profile WebContents with no assistant bindings', () => {
+  const html = read(dir+'panel.html');
+  assert.match(html,/value="sidebar">ChatGPT in this sidebar/);
+  assert.match(html,/>Sign in with ChatGPT</);
+  assert.doesNotMatch(html,/<iframe/);
+  const guest = native.slice(native.indexOf('  void ShowChat()'),native.indexOf('  base::Value DescribeChat'));
+  assert.match(guest,/WebView>\(browser->GetProfile\(\)\)/);
+  assert.match(guest,/https:\/\/chatgpt\.com\//);
+  assert.doesNotMatch(guest,/SetUserData|Cookie|Bearer|AccessToken/);
+  assert.match(native,/Document\(source\) != String\(data, "sourceDocument"\)/);
+  assert.match(native,/source->GetLastCommittedURL\(\)\.spec\(\) != String\(data, "sourceUrl"\)/);
+  assert.match(native,/embedded && writing && !self->showing_chat/);
+});
+
+test('stop cancels a loading sidebar handoff before any late draft poll', async () => {
+  const controller=new AbortController(), calls=[];
+  const source={id:9,documentId:'one',url:'https://example.org/'};
+  const guest={id:-1,windowId:1,url:'https://chatgpt.com/',active:true,
+    embedded:true,visible:true,documentId:'chat',status:'loading'};
+  const host={
+    tab:async()=>guest,
+    async page(tab, action, [token], origin) {
+      calls.push([action,token]);
+      if (action==='startDraft') {
+        assert.deepEqual(origin,source);
+        controller.abort();
+        return {result:'pending'};
+      }
+      return {result:true};
+    }
+  };
+  assert.equal(await transfer(host,-1,1,'hello','',()=>true,source,controller.signal),'away');
+  assert.deepEqual(calls.map(x=>x[0]),['startDraft','cancelDraft']);
+  assert.equal(calls[1][1],calls[0][1]);
+});
+
+test('each draft step needs a matching token and a visible empty editor', t => {
+  const field = {tagName:'TEXTAREA',value:'',isConnected:true,checkVisibility:()=>true,
+    closest:()=>null,getAttribute:()=>null,focus(){document.activeElement=field;}};
+  let mounted=false, writes=0;
+  globalThis.location = new URL('https://chatgpt.com/');
+  globalThis.document = {visibilityState:'visible',querySelectorAll:()=>mounted?[field]:[],
+    execCommand(name, _, value) { writes++; field.value=value; return true; }};
+  t.after(()=>{delete globalThis.document;delete globalThis.location;cancelDraft('a');cancelDraft('b');});
+  startDraft('a','/','stale','');
+  assert.equal(draftStatus('a'),'pending');
+  cancelDraft('a');
+  mounted=true;
+  assert.equal(draftStatus('a'),'unavailable');
+  assert.equal(writes,0);
+  startDraft('b','/','review me','');
+  assert.equal(draftStatus('b'),'pending');
+  assert.equal(draftStatus('b'),'draft');
+  assert.equal(draftStatus('b'),'unavailable');
+  assert.equal(writes,1);
+  assert.equal(field.value,'review me');
+});
+
+test('image-shaped prompt text and unrelated file controls are not proof of an upload', t => {
+  const form={innerText:'screenshot.png',querySelectorAll:()=>[],querySelector:()=>null};
+  const field={isConnected:true,checkVisibility:()=>true,getClientRects:()=>[1],
+    closest:()=>form,innerText:'screenshot.png'};
+  globalThis.location=new URL('https://chatgpt.com/');
+  globalThis.document={querySelectorAll:s=>s.includes('#mobile-composer-prompt')?[field]:[]};
+  globalThis.heliumScreenshot={token:'a',attached:true,field,composer:form};
+  t.after(()=>{delete globalThis.location;delete globalThis.document;delete globalThis.heliumScreenshot;});
+  assert.deepEqual(providerStep('chatgpt','submit','a','screenshot.png',null),{wait:true});
+});
+
+test('the three minute setting allows a reply arriving after two minutes',async t=>{
+  let polls=0;
+  const {run,updates}=shotFixture(t,'chatgpt',(phase,job)=>{
+    if (phase==='ready') return {next:'attach'};
+    if (phase==='attach') return {next:'submit'};
+    if (phase==='submit') return {next:'read'};
+    return ++polls<181 ? {wait:true} : {text:'A longer reply'};
+  },180000);
+  await run();
+  assert.ok(updates.some(m=>m.done && m.text==='A longer reply'));
+});
+
+test('Lens never accepts an ambiguous upload or a text-only substitute',async t=>{
+  const {run,calls}=shotFixture(t,'google',phase=>{
+    if (phase==='ready') return {next:'attach'};
+    throw Error('No reply');
+  });
+  await assert.rejects(run(),/did not confirm/);
+  assert.deepEqual(calls.map(c=>c.phase),['ready','attach']);
+  globalThis.document={querySelectorAll:()=>[]};
+  globalThis.location=new URL('https://www.google.com/search?q=rainbow');
+  t.after(()=>{delete globalThis.document;delete globalThis.location;});
+  assert.match(providerStep('google','read','a','rainbow',null).error,/did not confirm/);
+});
+
+test('each address bar shortcut has a separate fallback to the native binding', () => {
+  const patch=read('patches/helium/core/search/enter-search-shortcuts.patch');
+  for (const k of ['addressEnter','addressShiftEnter','addressCtrlEnter']) {
+    assert.ok(patch.includes('helium.assistant.'+k));
+  }
+  assert.match(patch,/ctrl_search = use_shortcut && control/);
+  assert.match(patch,/if \(use_shortcut && \(ctrl_search/);
 });

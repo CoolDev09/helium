@@ -25,6 +25,7 @@ function mockChat(chat) {
     '<script>const field=document.querySelector("textarea"), file=document.querySelector("input");'+
     'file.onchange=()=>{const x=document.createElement("button");x.type="button";x.setAttribute("aria-label","Remove file");x.textContent=file.files[0].name;file.parentNode.append(x)};'+
     'document.querySelector("form").onsubmit=async e=>{e.preventDefault();'+
+    'if(!file.files.length){const reply=document.createElement("article");reply.textContent="Sidebar reply "+field.value;field.value="";document.querySelector("main").append(reply);return}'+
     'const pic=await createImageBitmap(file.files[0]);const el=document.createElement("div");'+
     'el.className="prose";el.setAttribute("data-message-author-role","assistant");'+
     'el.textContent="Reply "+field.value+" "+pic.width+"x"+pic.height;document.querySelector("main").append(el);'+
@@ -51,6 +52,10 @@ await context.route('**/*',async route=>{
   else if (['chatgpt.com','www.perplexity.ai'].includes(url.hostname)) body=mockChat(url.hostname==='chatgpt.com');
   else if (url.hostname === 'www.google.com') {
     if (url.pathname === '/') body='<input type=file accept="image/*" name=encoded_image onchange="location.href=\'/search?vsrid=mock-image\'">';
+    else if (failure==='no-session') {
+      assert.equal(url.searchParams.has('q'),false);
+      body='<form action="/search"><input name="q" placeholder="Add to your search"></form>';
+    }
     else body='<form action="/search"><input type="hidden" name="vsrid" value="mock-image"><input name="q" placeholder="Add to your search"></form>'+
       '<main id="rso"><div class="VwiC3b">Matching image description for '+url.searchParams.get('q')+'</div></main>';
   }
@@ -66,7 +71,9 @@ context.on('weberror',e=>console.log(e.error().message));
 context.on('requestfailed',r=>console.log('Fixture request failed',r.url().split('?')[0].slice(0,120),r.failure()?.errorText));
 
 const active={id:1,windowId:1,documentId:'source',url:'https://test.invalid/',active:true};
-let target, job, closed=false, guideCode;
+let target, job, closed=false, guideCode, guest, showing=false, login=false;
+const embedded=()=>({id:-1,documentId:'chat',windowId:1,active:showing,
+  visible:showing,embedded:true,status:'loading',url:guest.url()});
 const approved=[];
 await page.exposeFunction('fixtureRequest',async (message,op,data) => {
   assert.equal(message,'helium');
@@ -98,7 +105,26 @@ await page.exposeFunction('fixtureRequest',async (message,op,data) => {
       target=null;
       closed=op==='close';
       return true;
+    case 'sidebar':
+      if(data.mode==='reset') {
+        if (guest) await guest.close();
+        guest=null;
+        return true;
+      }
+      showing=data.mode==='show';
+      if (!showing) { await page.bringToFront(); return true; }
+      if (!guest) {
+        guest=await context.newPage();
+        await guest.goto('https://chatgpt.com/');
+      }
+      await guest.bringToFront();
+      return embedded();
     case 'open':
+      if (data.window) {
+        assert.equal(data.url,'https://chatgpt.com/auth/login');
+        login=true;
+        return true;
+      }
       assert.ok(!target);
       assert.ok(data.provider);
       target=await context.newPage();
@@ -109,8 +135,20 @@ await page.exposeFunction('fixtureRequest',async (message,op,data) => {
       assert.equal(data.id,active.id);
       return true;
     case 'tab':
+      if (data.id===-1) return embedded();
       return data.id===1 ? active : {id:2,documentId:'fixture',windowId:1,active:false,url:target.url()};
     case 'page':
+      if(data.id===-1) {
+        assert.ok(['startDraft','draftStatus','cancelDraft'].includes(data.action));
+        if (data.action!=='cancelDraft') {
+          assert.ok(showing);
+          assert.equal(data.sourceId,active.id);
+          assert.equal(data.sourceDocument,active.documentId);
+          assert.equal(data.sourceUrl,active.url);
+        }
+        assert.equal(data.documentId,'chat');
+        return guest.evaluate('(() => {\n'+actions+'\nreturn '+data.action+'(...'+JSON.stringify(data.args)+');})()');
+      }
       if (data.id===active.id) {
         assert.equal(data.documentId,active.documentId);
         if (data.action==='listControls') {
@@ -158,6 +196,37 @@ try {
   assert.deepEqual(approved,[steps[0]]);
   assert.equal(await page.locator('#guideBar').isVisible(),false);
   console.log('PASS guide rejects stale plans and scripted approvals, runs just the approved step, and cancels');
+  await page.locator('#question').fill('keep me');
+  job={tabId:1,documentId:active.documentId,task:'ask',selection:'original excerpt',fromHome:false};
+  await page.waitForFunction(()=>document.querySelector('#excerpt').value==='original excerpt');
+  await page.locator('#question').fill('keep me');
+  active.documentId='source-after-reload';
+  await page.waitForFunction(()=>document.querySelector('#attachment').hidden);
+  assert.equal(await page.locator('#question').inputValue(),'keep me');
+  job={tabId:1,documentId:'source',task:'ask',selection:'stale',fromHome:false};
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Select the text again'));
+  assert.equal(await page.locator('#excerpt').inputValue(),'');
+  await page.locator('#settings').click();
+  assert.equal(await page.locator('#reply').inputValue(),'sidebar');
+  await page.locator('#account').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Finish signing'));
+  assert.ok(login);
+  assert.deepEqual(shots,[]);
+  await page.locator('#submit').click();
+  await page.waitForFunction(()=>document.querySelector('#chatStatus').innerText.includes('Review and send'));
+  assert.equal(await guest.locator('textarea').inputValue(),'keep me');
+  assert.equal(await guest.locator('article').count(),0);
+  await guest.locator('button[type=submit]').click();
+  assert.equal(await guest.locator('article').innerText(),'Sidebar reply keep me');
+  await page.locator('#tools').click();
+  await page.locator('#resume').click();
+  await page.waitForFunction(()=>!document.querySelector('#chatBar').hidden);
+  assert.equal(await guest.locator('article').innerText(),'Sidebar reply keep me');
+  assert.deepEqual(shots.splice(0),['chatgpt.com']);
+  await page.locator('#tools').click();
+  await page.locator('#reset').click();
+  await page.waitForFunction(()=>document.querySelector('#follow').hidden);
+  console.log('PASS reload invalidates excerpts, direct sign-in, sidebar review and same conversation');
   await page.goto(base+'snip.html');
   await page.locator('dialog[open]').waitFor();
   await page.keyboard.press('Escape');
@@ -179,7 +248,7 @@ try {
   assert.deepEqual(shots,[]);
   assert.deepEqual(await frame.locator('#crop').evaluate(img=>[img.naturalWidth,img.naturalHeight]),[200,120]);
   console.log('PASS actual screenshot crop and no traffic before Ask');
-  for (const [provider,mode,expected] of [['perplexity','login',/Sign in to Perplexity/],['google','400',/400/],['chatgpt','loading',/Cancelled/]]) {
+  for (const [provider,mode,expected] of [['perplexity','login',/Sign in to Perplexity/],['google','400',/400/],['google','no-session',/could not keep the image/],['chatgpt','loading',/Cancelled/]]) {
     failure=mode;
     await frame.locator('[data-provider='+provider+']').click();
     await question.fill('rainbow');
