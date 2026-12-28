@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 const exe=resolve(process.env.HE_BIN);
 const profile=fs.mkdtempSync(join(tmpdir(),'helium-fixture-'));
-const args=['--user-data-dir='+profile,'--disable-extensions','--disable-background-networking','--no-first-run','--no-default-browser-check','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND','--no-proxy-server','--remote-debugging-port=0','--window-size=1100,800','--headless','about:blank'];
+const args=['--user-data-dir='+profile,'--disable-extensions','--disable-background-networking','--no-first-run','--no-default-browser-check','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND','--no-proxy-server','--remote-debugging-port=0','--window-size=1100,800','--allow-chrome-scheme-url','--force-device-scale-factor=1','--headless','about:blank'];
 const proc=spawn(exe,args,{windowsHide:true,stdio:['ignore','ignore','pipe']});
 let died=false;
 proc.on('exit',(code)=>{died=true;console.log('Exit',code)});
@@ -93,6 +93,28 @@ try {
  const s=await tab(t=>t.type==='page'&&t.url==='about:blank');
  // Let built-in content filtering finish its first-start reload before capturing.
  await delay(8500);
+ if (process.env.HE_TEST_SETTINGS==='true') {
+   await c('Page.navigate',{url:'chrome://settings/appearance'},s);
+   const deep = `(function find(root){
+     const page = root.querySelector('settings-appearance-behavior-page');
+     if(page?.shadowRoot) return page.shadowRoot;
+     for(const element of root.querySelectorAll('*')){
+       if(element.shadowRoot){const hit = find(element.shadowRoot);if(hit)return hit;}
+     }
+   })(document)`;
+   await waitFor(s,deep+`?.querySelector('#assistant-enter')?.getSelectedValue?.()==='perplexity'`,180);
+   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),22);
+   for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google']]){
+     await read(s,`(()=>{const choice=${deep}.querySelector('#assistant-${id}').shadowRoot.querySelector('select');
+       choice.value='${value}';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+     await waitFor(s,deep+`.querySelector('#assistant-${id}').pref?.value==='${value}'`);
+   }
+   await c('Page.navigate',{url:'chrome://helium-assistant/'},s);
+   await waitFor(s,`document.getElementById('query')?.placeholder.startsWith('Search DuckDuckGo')`);
+   assert.ok(await read(s,`document.getElementById('google').innerText.includes('ChatGPT') &&
+     document.getElementById('chatgpt').innerText.includes('Google')`));
+   console.log('PASS native settings and independent Enter, Shift+Enter and Ctrl+Enter bindings');
+ }
  await c('Page.navigate',{url:'https://test.invalid/'},s);
  await waitFor(s,'document.querySelector("h1")?.innerText==="Test page for Helium"');
  console.log('Ready');

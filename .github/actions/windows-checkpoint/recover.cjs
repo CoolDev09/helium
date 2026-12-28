@@ -2,7 +2,7 @@
 // Distributed under the terms of the GPL-3.0 license.
 'use strict';
 
-// One-time migration from Windows request 7, part06. Re-save both trees
+// One-time migration from Windows request 8, part03. Re-save both trees
 // normally in the new run. Later stages still require same-commit manifests.
 const {execFileSync} = require('node:child_process');
 const {promises: fs} = require('node:fs');
@@ -10,37 +10,86 @@ const {createRequire} = require('node:module');
 const {join, resolve} = require('node:path');
 const {restore} = require('./checkpoint.cjs');
 const pins = require('./recovery.json');
-const patch = 'patches/helium/ui/ublock-show-in-settings.patch';
-const oldCall = 'Manifest::IsUserFacingComponent(';
-const newCall = 'Manifest::IsUBlockComponent(';
-const files = [
-  ['extensions/browser/ui_util.cc', 1],
-  ['extensions/browser/api/management/management_api.cc', 2],
-  ['chrome/browser/extensions/api/developer_private/extension_info_generator.cc', 1]
+const root = resolve(__dirname, '../../..');
+const git = (...args) => execFileSync('git', args, {cwd:root,encoding:'utf8'});
+const newPatch = 'patches/helium/settings/assistant-preferences.patch';
+const patches = [
+  'patches/helium/core/ask-chatgpt.patch',
+  'patches/helium/core/search/enter-search-shortcuts.patch',
+  'patches/helium/ui/location-bar.patch'
 ];
+const copied = [
+  ...['actions','core','home','native','panel','providers','snip'].map(
+    name => 'chromium/chrome/browser/resources/helium_assistant/' + name + '.js'),
+  ...['html','ts'].map(ext =>
+    'chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.' + ext),
+  'chromium/chrome/browser/ui/views/frame/helium_assistant.cc'
+];
+const read = path => fs.readFile(join(root,path),'utf8');
+const old = path => git('show',pins.commit + ':' + path);
 
-function eligible(git) {
-  if (git('rev-parse', 'HEAD^').trim() !== pins.commit) return false;
-  const names = git('diff', '--no-renames', '--name-only', '-z', pins.commit, 'HEAD')
+function eligible() {
+  const names = git('diff','--no-renames','--name-only','-z',pins.commit,'HEAD')
     .split('\0').filter(Boolean);
-  if (!names.includes(patch) || names.some(name => name !== patch &&
-      !name.startsWith('.github/') && name !== 'devutils/tests/helium_assistant.test.mjs' &&
-      name !== 'windows-build.txt')) return false;
-  const before = git('show', pins.commit + ':' + patch);
-  return before.split(oldCall).length === 5 &&
-    before.replaceAll(oldCall, newCall) === git('show', 'HEAD:' + patch);
+  const expected = new Set([...copied, ...patches, newPatch, 'patches/series']);
+  for (const name of names) {
+    if (name.startsWith('.github/') || name.startsWith('devutils/tests/') ||
+        name === 'windows-build.txt') continue;
+    if (!expected.delete(name)) return false;
+  }
+  return !expected.size;
+}
+
+// Only replay changes to existing hunks with the same preimage. Unchanged
+// Chromium sources keep their timestamps and the compiler's dependency log.
+function hunks(patch) {
+  let name, current;
+  const out = [];
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('--- a/')) {
+      name = line.slice(6);
+      if (!/^(chrome\/browser\/)[\w/.]+$/.test(name) || name.includes('..')) throw Error('Bad source path');
+      current = null;
+    } else if (line.startsWith('@@ ')) {
+      current = {name, before:'',after:''};
+      out.push(current);
+    } else if (line && current) {
+      if (!' +-'.includes(line[0])) throw Error('Unsupported patch line');
+      if (line[0] !== '+') current.before += line.slice(1)+'\n';
+      if (line[0] !== '-') current.after += line.slice(1)+'\n';
+    }
+  }
+  return out;
 }
 
 async function repair(src) {
-  for (const [name, count] of files) {
-    const path = join(src, name);
-    const original = await fs.readFile(path, 'latin1');
-    if (original.split(oldCall).length !== count + 1) throw Error('Unexpected contents of ' + name);
-    await fs.writeFile(path, original.replaceAll(oldCall, newCall), 'latin1');
-    console.log('Updated %d call(s) in %s', count, name);
+  const added = newPatch.slice('patches/'.length);
+  if (await read('patches/series') !== old('patches/series').replace(
+    'helium/core/ask-chatgpt.patch',added+'\nhelium/core/ask-chatgpt.patch')) throw Error('Series mismatch');
+  for (const path of [...patches,newPatch]) {
+    const next = hunks(await read(path));
+    const previous = path === newPatch ? next : hunks(old(path));
+    if (!next.length || next.length !== previous.length) throw Error('Hunk mismatch: '+path);
+    for (const [i,h] of next.entries()) {
+      const a = previous[i];
+      if (h.name !== a.name || h.before !== a.before) throw Error('Preimage mismatch: '+path);
+      const from = path === newPatch ? h.before : a.after;
+      if (from === h.after) continue;
+      const filename = join(src,h.name);
+      const text = await fs.readFile(filename,'utf8');
+      const parts = text.split(from);
+      if (parts.length !== 2) throw Error('Ambiguous hunk in '+h.name);
+      await fs.writeFile(filename,parts.join(h.after));
+      console.log('Applied verified hunk to', h.name);
+    }
   }
-  // Force the new priority list to run on the restored output.
-  await fs.rm(join(src,'out/Default/helium-native-priority-complete'), {force:true});
+  for (const path of copied) {
+    const target = join(src,path.slice('chromium/'.length));
+    if (await fs.readFile(target,'utf8') !== old(path)) throw Error('Prepared file differs: '+path);
+    await fs.writeFile(target,await read(path));
+    console.log('Updated',path);
+  }
+  await fs.rm(join(src,'out/Default/helium-native-priority-complete'),{force:true});
 }
 
 async function recover(build, temp, download) {
@@ -61,11 +110,8 @@ async function recover(build, temp, download) {
 
 async function main() {
   const env = process.env;
-  const git = (...args) => execFileSync('git', args, {
-    cwd: resolve(__dirname, '../../..'), encoding:'utf8'
-  });
   if (env.HE_ROOT !== 'D:\\he' || env.GITHUB_REPOSITORY !== 'CoolDev09/helium' ||
-      !env.RECOVERY_TOKEN || !eligible(git)) {
+      !env.RECOVERY_TOKEN || !eligible()) {
     console.log('Use a clean build for this revision or disk.');
     return;
   }
@@ -87,10 +133,10 @@ async function main() {
     return;
   }
   await fs.appendFile(env.GITHUB_OUTPUT, 'restored=true\n');
-  console.log('Verified source and part06 output from run %d. Rebuilding repaired files.', pins.run);
+  console.log('Verified source and part03 output from run %d. Rebuilding repaired files.', pins.run);
 }
 
-module.exports = {eligible, repair, recover};
+module.exports = {eligible, repair, recover, hunks};
 if (require.main === module) main().catch(error => {
   console.error(error);
   process.exitCode = 1;

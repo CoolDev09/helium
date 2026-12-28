@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 12
           path: win/helium-chromium
           persist-credentials: false
       - &deps
@@ -193,11 +193,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot enable NTFS compression for build files.' }
           Get-PSDrive -PSProvider FileSystem
 
-      # Only the direct repair of request 7 can import this short-lived cache.
+      # Reuse verified request 8 sources only for the settings build.
       # A later push or an expired checkpoint uses the usual clean build.
-      - name: Recover verified stage six from request 7 when compatible
+      - name: Recover verified request 8 stage three for the settings build
         id: recovery
-        if: github.event.before == '7330a5f48dbd81ca8a5fc108b4b5f422ab6dd0e4'
+        if: github.event.before == '302bcaaa95583906d10a2519691ef274813d276d'
         shell: pwsh
         env:
           RECOVERY_TOKEN: ${{ github.token }}
@@ -205,13 +205,6 @@ jobs:
           node --version
           node ./win/helium-chromium/.github/actions/windows-checkpoint/recover.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Checkpoint recovery could not finish safely.' }
-      - name: Recompile the previously failing extension settings object
-        if: steps.recovery.outputs.restored == 'true'
-        shell: pwsh
-        run: |
-          Set-Location -LiteralPath $env:HE_ROOT
-          python -c "from scripts import gn; gn.autoninja(['obj/extensions/browser/browser_sources/ui_util.obj'], jobs=3)"
-          if ($LASTEXITCODE -ne 0) { throw 'Extension settings failed to compile.' }
       - name: Prepare Chromium and generate the build graph once
         if: steps.recovery.outputs.restored != 'true'
         shell: pwsh
@@ -346,6 +339,14 @@ jobs:
             "$hash  $($file.Name)" >> "$dest\SHA256SUMS.txt"
           }
           "Source commit $env:GITHUB_SHA. Unofficial unsigned x64 build." > "$dest\BUILD.txt"
+      - name: Exercise Settings and screenshot handoff in the new browser
+        if: steps.compile.outputs.resume == 'false'
+        shell: pwsh
+        run: |
+          $env:HE_BIN = Join-Path $env:HE_ROOT 'build\src\out\Default\chrome.exe'
+          $env:HE_TEST_SETTINGS = 'true'
+          node ./win/helium-chromium/devutils/tests/windows_screenshot.mjs
+          if ($LASTEXITCODE) { throw 'Native integration checks failed.' }
       - name: Upload browser for download
         if: steps.compile.outputs.resume == 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

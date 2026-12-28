@@ -16,6 +16,11 @@ SOURCES = (
     'chrome/browser/ui/webui/chrome_web_ui_configs.cc',
     'chrome/browser/ui/views/toolbar/toolbar_view.cc',
     'chrome/browser/renderer_context_menu/render_view_context_menu.cc',
+    'chrome/browser/ui/browser_ui_prefs.cc',
+    'chrome/browser/extensions/api/settings_private/prefs_util.cc',
+    'chrome/browser/ui/views/omnibox/omnibox_view_views.cc',
+    'chrome/browser/ui/omnibox/omnibox_edit_model.cc',
+    'chrome/browser/ui/views/location_bar/location_bar_view.cc',
     # These consumers of Manifest were affected by retiring the component.
     'extensions/browser/ui_util.cc',
     'extensions/browser/api/management/management_api.cc',

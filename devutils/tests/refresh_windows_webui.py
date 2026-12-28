@@ -21,8 +21,10 @@ def unpack(buf):
     header_size = 12 + 6 * (count + 1) + 4 * aliases
     if entries[0][1] != header_size or entries[-1] != (0, len(buf)):
         raise ValueError('Unexpected DataPack index')
-    return buf[:header_size], {key: buf[pos:end] for (key, pos), (_, end)
-                               in zip(entries, entries[1:])}
+    return buf[:header_size], {
+        key: buf[pos:end]
+        for (key, pos), (_, end) in zip(entries, entries[1:])
+    }
 
 
 def refresh(buf):
@@ -34,15 +36,17 @@ def refresh(buf):
     for number, name in FILES.items():
         if b'Helium fork contributors' not in gzip.decompress(resources[number]):
             raise ValueError(name)
-        resources[number] = gzip.compress((ROOT / name).read_bytes().replace(b'\r\n', b'\n'), mtime=0)
+        resources[number] = gzip.compress((ROOT / name).read_bytes().replace(b'\r\n', b'\n'),
+                                          mtime=0)
     for i, (key, data) in enumerate(resources.items()):
         struct.pack_into('<HI', result, 12 + 6 * i, key, len(result))
         result.extend(data)
     index_end = 12 + len(resources) * 6
     struct.pack_into('<HI', result, index_end, 0, len(result))
     rebuilt, check = unpack(result)
-    if (check != resources or rebuilt[index_end + 6:] != header[index_end + 6:] or
-            {key for key in check if check[key] != originals[key]} != set(FILES)):
+    if (check != resources or rebuilt[index_end + 6:] != header[index_end + 6:]
+            or {key
+                for key in check if check[key] != originals[key]} != set(FILES)):
         raise ValueError('Unexpected resource changes')
     print(f'Checked {len(check)} resources. Updated {list(FILES.values())}.')
     return result
