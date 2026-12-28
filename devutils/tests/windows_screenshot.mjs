@@ -76,11 +76,13 @@ try {
  };
  console.log((await c('Browser.getVersion')).product);
  await c('Target.setDiscoverTargets',{discover:true});await c('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
- const s=await tab(t=>t.type==='page');
+ const s=await tab(t=>t.type==='page'&&t.url==='about:blank');
+ // Let built-in content filtering finish its first-start reload before capturing.
+ await delay(8500);
  await c('Page.navigate',{url:'https://test.invalid/'},s);
  await waitFor(s,'document.querySelector("h1")?.innerText==="Test page for Helium"');
  console.log('Ready');
- await delay(500);
+ await delay(1600);
  for (const type of ['rawKeyDown','keyUp'])await c('Input.dispatchKeyEvent',{type,modifiers:9,key:'S',code:'KeyS',windowsVirtualKeyCode:83,nativeVirtualKeyCode:83},s);
  let popup;
  try {popup=await tab(t=>t.url.includes('/snip.html'));} catch {
@@ -100,7 +102,7 @@ try {
  for(const [type,x,y] of [['mousePressed',80,80],['mouseMoved',280,200],['mouseReleased',280,200]])await c('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1},popup);
  await waitFor(popup,'!document.getElementById("card").hidden');
  console.log('Card',await read(popup,'document.body.innerText'));
- await read(popup,`(()=>{const orig=chrome.send;chrome.send=function(n,a){console.log('call',a[0],a[1],a[2]?.url,a[2]?.id);return orig.call(chrome,n,a)};const cb=cr.webUIResponse;cr.webUIResponse=function(i,s,v){console.log('response',i,s,JSON.stringify(v)?.slice(0,430));return cb.call(cr,i,s,v)};addEventListener('pagehide',()=>console.log('card unloaded'));})()`);
+ await read(popup,`(()=>{const orig=chrome.send;chrome.send=function(n,a){console.log('call',a[0],a[1],a[2]?.url,a[2]?.id);return orig.call(chrome,n,a)};const cb=cr.webUIResponse;cr.webUIResponse=function(i,s,v){console.log('response',i,s,typeof v==='object'?Object.keys(v||{}).join(','):String(v).slice(0,100));return cb.call(cr,i,s,v)};addEventListener('pagehide',()=>console.log('card unloaded'));})()`);
  await delay(800);
  for(const provider of ['chatgpt','perplexity','google']){
   await read(popup,`document.querySelector('[data-provider="${provider}"]').click(); document.getElementById("queryShot").value='test-${provider}'; document.getElementById('sendShot').click()`);
