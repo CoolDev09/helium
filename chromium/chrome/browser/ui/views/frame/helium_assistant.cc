@@ -28,6 +28,7 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "chrome/grit/browser_resources.h"
+#include "components/prefs/pref_service.h"
 #include "components/sessions/core/session_id.h"
 #include "components/split_tabs/split_tab_id.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
@@ -325,6 +326,30 @@ int Number(const base::DictValue& data, std::string_view key) {
   return data.FindInt(key).value_or(0);
 }
 
+// Expose only the assistant's non-secret profile settings to its own WebUI.
+base::Value AssistantOptions(PrefService* prefs) {
+  base::DictValue options;
+  options.Set("enter", prefs->GetString("helium.assistant.enter"));
+  options.Set("shiftEnter", prefs->GetString("helium.assistant.shiftEnter"));
+  options.Set("ctrlEnter", prefs->GetString("helium.assistant.ctrlEnter"));
+  options.Set("autoPage", prefs->GetBoolean("helium.assistant.autoPage"));
+  options.Set("drafts", prefs->GetBoolean("helium.assistant.drafts"));
+  options.Set("apps", prefs->GetBoolean("helium.assistant.apps"));
+  options.Set("guide", prefs->GetBoolean("helium.assistant.guide"));
+  options.Set("inline", prefs->GetBoolean("helium.assistant.inline"));
+  options.Set("provider", prefs->GetString("helium.assistant.provider"));
+  options.Set("imageTask", prefs->GetString("helium.assistant.imageTask"));
+  options.Set("altA", prefs->GetString("helium.assistant.altA"));
+  options.Set("altW", prefs->GetString("helium.assistant.altW"));
+  options.Set("altS", prefs->GetString("helium.assistant.altS"));
+  options.Set("theme", prefs->GetString("helium.assistant.theme"));
+  options.Set("background", prefs->GetString("helium.assistant.background"));
+  options.Set("showTools", prefs->GetBoolean("helium.assistant.showTools"));
+  options.Set("showLinks", prefs->GetBoolean("helium.assistant.showLinks"));
+  options.Set("showAssistant", prefs->GetBoolean("helium.assistant.showAssistant"));
+  return base::Value(std::move(options));
+}
+
 class Handler : public content::WebUIMessageHandler {
  public:
   void RegisterMessages() override {
@@ -361,6 +386,46 @@ class Handler : public content::WebUIMessageHandler {
     auto reply = [this, &id](base::Value value) {
       ResolveJavascriptCallback(base::Value(id), value);
     };
+    auto* prefs = Profile::FromBrowserContext(contents->GetBrowserContext())->GetPrefs();
+    const bool home = !self && url.path() == "/";
+    const bool panel = self && !self->snip && url.path() == "/panel.html";
+    if (op == "options" && (home || panel || (self && self->snip))) {
+      return reply(AssistantOptions(prefs));
+    }
+    if (op == "saveOptions" && (home || panel)) {
+      // The existing Customize and panel dialogs share these settings.
+      // Local data from older builds must never overwrite explicit choices.
+      const bool migrate = data.FindBool("migrate").value_or(false);
+      auto writable = [prefs, migrate](const char* key) {
+        return !migrate || !prefs->HasPrefPath(key);
+      };
+      if (home) {
+        const auto theme = String(data, "theme");
+        if ((theme == "auto" || theme == "light" || theme == "dark") &&
+            writable("helium.assistant.theme")) {
+          prefs->SetString("helium.assistant.theme", theme);
+        }
+        const auto background = String(data, "background");
+        if ((background == "plain" || background == "tide" || background == "dawn") &&
+            writable("helium.assistant.background")) {
+          prefs->SetString("helium.assistant.background", background);
+        }
+        if (auto value = data.FindBool("showLinks"); value && writable("helium.assistant.showLinks")) {
+          prefs->SetBoolean("helium.assistant.showLinks", *value);
+        }
+        if (auto value = data.FindBool("showTools"); value && writable("helium.assistant.showTools")) {
+          prefs->SetBoolean("helium.assistant.showTools", *value);
+        }
+      } else {
+        if (auto value = data.FindBool("autoPage"); value && writable("helium.assistant.autoPage")) {
+          prefs->SetBoolean("helium.assistant.autoPage", *value);
+        }
+        if (auto value = data.FindBool("drafts"); value && writable("helium.assistant.drafts")) {
+          prefs->SetBoolean("helium.assistant.drafts", *value);
+        }
+      }
+      return reply(AssistantOptions(prefs));
+    }
     if (!self) {
       if (op != "home" || url.path() != "/") {
         return Fail(id);
@@ -443,7 +508,8 @@ class Handler : public content::WebUIMessageHandler {
         params.disposition = Disposition::kNewBackgroundTab;
       } else if (window) {
         params.disposition = Disposition::kNewWindow;
-      } else if (tab == active && ProviderOrigin(destination, "chatgpt")) {
+      } else if (tab == active && ProviderOrigin(destination, "chatgpt") &&
+                 prefs->GetBoolean("helium.assistant.split")) {
         const int index = self->tabs()->active_index();
         if (!self->tabs()->IsTabPinned(index) &&
             !self->tabs()->GetSplitForTab(index)) {

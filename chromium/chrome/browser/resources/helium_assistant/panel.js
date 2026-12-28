@@ -9,7 +9,7 @@ import {chatPath, transfer} from './bridge.js';
 import {describeControls, guidePrompt, parsePlan} from './guide.js';
 import {$, guard, icon, status, store} from './ui.js';
 
-import {request as command, host} from './native.js';
+import {request as command, host, options as browserOptions, binding} from './native.js';
 
 const question = $('question');
 const excerpt = $('excerpt');
@@ -17,7 +17,10 @@ const here = (await host.active()).windowId;
 let key = '', image = '', history = [], request = null, busy = false, epoch = 0;
 let sourceTab = null;
 let partner = null, thread = null, editTarget = null, collapsed = false, fallback = false;
-let sharing = {autoPage:true, drafts:true, ...(await store.get('sharing')).sharing};
+const priorSharing = (await store.get('sharing')).sharing;
+let profile = await browserOptions('sharing',priorSharing).catch(()=>({}));
+let sharing = {autoPage:profile.autoPage ?? priorSharing?.autoPage ?? true,
+  drafts:profile.drafts ?? priorSharing?.drafts ?? true};
 
 let reading = 0;
 let guide = null;
@@ -37,7 +40,7 @@ function render() {
   $('attachment').hidden = !(image || excerpt.value || $('sourceLabel').textContent);
   $('preview').hidden = !image;
   $('login').hidden = !!key;
-  $('sources').hidden = !!key || !!guide;
+  $('sources').hidden = profile.apps === false || !!key || !!guide;
   $('appTags').replaceChildren();
   for (const app of apps.filter(item => chosen.includes(item.slug))) {
     const remove = document.createElement('button');
@@ -51,7 +54,7 @@ function render() {
   $('follow').hidden = !partner && !editTarget;
   $('review').hidden = !editTarget;
   $('guideBar').hidden = !guide;
-  $('guide').hidden = !!key || $('tasks').hidden || !!guide;
+  $('guide').hidden = profile.guide === false || !!key || $('tasks').hidden || !!guide;
   $('guide').disabled = $('plan').disabled = $('endGuide').disabled = busy;
   excerpt.readOnly = busy || !!guide;
   $('back').hidden = $('resume').hidden = !partner;
@@ -74,7 +77,7 @@ function render() {
       'Opens your draft in ChatGPT for review before sending.')
     : image ? 'Paste the image in ChatGPT first. Then copy and paste your question.'
     : choice.copy ? 'Copies the prompt and excerpt. Paste in ChatGPT to send.'
-    : 'Opens ChatGPT beside this tab. Typed questions appear in the URL.';
+    : 'Opens ChatGPT. Typed questions appear in the URL.';
   for (const el of document.querySelectorAll('#tasks button, #capture, #ask .icon, #mode, #settings, #detach, #login, #copyDraft, #follow button')) el.disabled = busy;
   question.readOnly = busy;
 }
@@ -366,6 +369,7 @@ function webPrompt(text) {
 }
 
 $('guide').onclick = guard(async () => {
+  if (profile.guide === false) return;
   const version = epoch, read = ++reading;
   const tab = await active(true);
   const token = crypto.randomUUID();
@@ -490,6 +494,7 @@ for (const {name,slug} of apps) {
 }
 $('directory').onclick = guard(() => openPlugin());
 $('apps').onclick = () => {
+  if (profile.apps === false) return;
   if (busy || key || guide) return;
   for (const [slug,input] of appInputs) input.checked = chosen.includes(slug);
   $('appPicker').showModal();
@@ -653,6 +658,7 @@ $('forget').onclick = guard(async () => {
 });
 $('apply').onclick = async () => {
   try {
+    if (profile.inline === false && $('reply').value === 'inline') throw new Error('Inline replies are off in Helium settings.');
     const next = $('reply').value === 'inline' ? $('key').value.trim() || key : '';
     if ($('reply').value === 'inline') {
       if (!next) throw new Error('Enter an OpenAI API key.');
@@ -662,6 +668,7 @@ $('apply').onclick = async () => {
     if (next) chosen = [];
     if (!sharing.autoPage && autoAttached) detach();
     fallback = false;
+    await command('saveOptions',sharing);
     await store.set({sharing});
     key = next;
     $('options').close();
@@ -671,7 +678,7 @@ $('apply').onclick = async () => {
 
 function setPageTools(enabled) {
   for (const id of ['tasks', 'capture', 'region', 'attachPage']) $(id).hidden = !enabled;
-  $('guide').hidden = !!key || !enabled || !!guide;
+  $('guide').hidden = profile.guide === false || !!key || !enabled || !!guide;
   $('heading').textContent = enabled ? 'Ask about this page' : partner ? 'Continue in ChatGPT' : 'Ask ChatGPT';
   $('intro').textContent = enabled ? 'Review the attached text, highlight a passage or select an area.' :
     partner ? 'Return to the page to add another selection to this conversation.' :
@@ -714,9 +721,30 @@ async function take() {
   question.focus();
   render();
 }
-const appearance = (await store.get('appearance')).appearance;
-document.documentElement.dataset.theme = appearance?.theme || 'dark';
-render();
+function applyProfile(next) {
+  profile = next;
+  sharing = {autoPage:next.autoPage ?? sharing.autoPage, drafts:next.drafts ?? sharing.drafts};
+  if (!sharing.autoPage && autoAttached) detach();
+  if (next.guide === false && guide) detach();
+  if (next.apps === false) {
+    chosen = [];
+    $('appPicker').close();
+  }
+  if (next.inline === false) {
+    if (key) { key = ''; clear(); }
+    $('reply').value = 'web';
+    $('key').value = '';
+    options();
+  }
+  $('reply').querySelector('option[value="inline"]').disabled = next.inline === false;
+  const keyHint = $('capture').querySelector('kbd');
+  keyHint.textContent = binding(next,'capture');
+  keyHint.hidden = !keyHint.textContent;
+  document.documentElement.dataset.theme = next.theme || 'dark';
+  render();
+}
+applyProfile(profile);
+window.addEventListener('focus',()=>browserOptions().then(applyProfile).catch(()=>{}));
 $('closePanel').onclick = () => host.close();
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) host.close();
@@ -724,7 +752,7 @@ document.addEventListener('keydown', event => {
 window.addEventListener('storage', event => {
   if (!event.newValue) return;
   const next = JSON.parse(event.newValue);
-  if (event.key === 'appearance') document.documentElement.dataset.theme = next.theme;
+  if (event.key === 'appearance') browserOptions().then(applyProfile).catch(()=>{});
   if (event.key === 'sharing') {
     sharing = next;
     if (!sharing.autoPage && autoAttached) detach();

@@ -41,8 +41,13 @@ export function webAddress(raw) {
   }
 }
 
-export function searchEngine({ctrlKey, shiftKey, altKey, metaKey, isComposing}) {
+export const engines = {perplexity:'Perplexity', google:'Google', chatgpt:'ChatGPT',
+  duckduckgo:'DuckDuckGo', bing:'Bing'};
+
+export function searchEngine({ctrlKey, shiftKey, altKey, metaKey, isComposing}, settings = {}) {
   if (isComposing || altKey || metaKey || (ctrlKey && shiftKey)) return null;
+  const choice = settings[ctrlKey ? 'ctrlEnter' : shiftKey ? 'shiftEnter' : 'enter'];
+  if (Object.hasOwn(engines, choice)) return choice;
   return ctrlKey ? 'chatgpt' : shiftKey ? 'google' : 'perplexity';
 }
 
@@ -54,6 +59,8 @@ export function destination(raw, engine = 'perplexity') {
   // Construct the explicit Google destination after Helium's build-time domain substitution.
   const search = engine === 'chatgpt' ? chat + '?hints=search&q=' :
     engine === 'google' ? ['https://www.google', 'com/search?q='].join('.') :
+    engine === 'duckduckgo' ? 'https://duckduckgo.com/?q=' :
+    engine === 'bing' ? ['https://www.bing','com/search?q='].join('.') :
     'https://www.perplexity.ai/search?q=';
   return webAddress(text) || search +
     encodeURIComponent(text.toWellFormed());

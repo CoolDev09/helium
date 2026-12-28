@@ -20,3 +20,24 @@ export const host = {
   },
   close: () => request('close')
 };
+
+// New tabs and the panel already had local preferences before profile
+// settings were added. Copy each group once, preserving explicit choices.
+export async function options(group, previous) {
+  if (group && previous && !localStorage.getItem('migrated.'+group)) {
+    const fields = group === 'appearance' ? ['theme','background','showLinks','showTools'] :
+      ['autoPage','drafts'];
+    const old = Object.fromEntries(fields.filter(k => k in previous).map(k=>[k,previous[k]]));
+    const result = await request('saveOptions',{...old,migrate:true});
+    localStorage.setItem('migrated.'+group,'1');
+    return result;
+  }
+  return request('options');
+}
+
+export function binding(settings, action) {
+  for (const key of ['A','W','S']) {
+    if (settings['alt'+key] === action) return 'Alt + Shift + '+key;
+  }
+  return '';
+}

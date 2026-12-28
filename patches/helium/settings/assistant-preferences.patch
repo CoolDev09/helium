@@ -1,0 +1,62 @@
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -113,6 +113,28 @@
+ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
++  registry->RegisterStringPref("helium.assistant.enter", "perplexity");
++  registry->RegisterStringPref("helium.assistant.shiftEnter", "google");
++  registry->RegisterStringPref("helium.assistant.ctrlEnter", "chatgpt");
++  registry->RegisterBooleanPref("helium.assistant.borderless", true);
++  registry->RegisterBooleanPref("helium.assistant.toolbar", true);
++  registry->RegisterBooleanPref("helium.assistant.context", true);
++  registry->RegisterBooleanPref("helium.assistant.split", true);
++  registry->RegisterBooleanPref("helium.assistant.autoPage", true);
++  registry->RegisterBooleanPref("helium.assistant.drafts", true);
++  registry->RegisterBooleanPref("helium.assistant.apps", true);
++  registry->RegisterBooleanPref("helium.assistant.guide", true);
++  registry->RegisterBooleanPref("helium.assistant.inline", true);
++  registry->RegisterStringPref("helium.assistant.provider", "recent");
++  registry->RegisterStringPref("helium.assistant.imageTask", "explain");
++  registry->RegisterStringPref("helium.assistant.altA", "ask");
++  registry->RegisterStringPref("helium.assistant.altW", "rewrite");
++  registry->RegisterStringPref("helium.assistant.altS", "capture");
++  registry->RegisterStringPref("helium.assistant.theme", "dark");
++  registry->RegisterStringPref("helium.assistant.background", "plain");
++  registry->RegisterBooleanPref("helium.assistant.showTools", true);
++  registry->RegisterBooleanPref("helium.assistant.showLinks", true);
++  registry->RegisterBooleanPref("helium.assistant.showAssistant", true);
+ #if BUILDFLAG(IS_ANDROID)
+   const uint32_t pref_registration_flags = PrefRegistry::NO_REGISTRATION_FLAGS;
+ #else
+   const uint32_t pref_registration_flags =
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF;
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -676,6 +676,28 @@
+   (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kHeliumUiDensity] = settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.assistant.enter"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.shiftEnter"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.ctrlEnter"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.borderless"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.toolbar"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.context"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.split"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.autoPage"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.drafts"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.apps"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.guide"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.inline"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.provider"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.imageTask"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.altA"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.altW"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.altS"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.theme"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.background"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.showTools"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showLinks"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showAssistant"] = settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kAccessibilityCaptionsTextSize] =
+       settings_api::PrefType::kString;
+   (*s_allowlist)[::prefs::kAccessibilityCaptionsTextFont] =

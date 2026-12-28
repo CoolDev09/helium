@@ -497,4 +497,5 @@ helium/windows/updater/register.patch
 helium/windows/updater/helper.patch
 helium/windows/updater/update-notifications.patch
 
+helium/settings/assistant-preferences.patch
 helium/core/ask-chatgpt.patch

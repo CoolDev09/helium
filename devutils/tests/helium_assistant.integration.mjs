@@ -66,6 +66,7 @@ let target, job, closed=false;
 await page.exposeFunction('fixtureRequest',async (message,op,data) => {
   assert.equal(message,'helium');
   switch(op) {
+    case 'options': return {enter:'bing',shiftEnter:'duckduckgo',ctrlEnter:'google',altS:'capture',provider:'perplexity'};
     case 'home':
       job={tabId:1,task:data.task,selection:data.text,fromHome:true};
       return true;
@@ -110,6 +111,9 @@ await page.exposeFunction('fixtureRequest',async (message,op,data) => {
 });
 try {
   await page.goto(base+'home.html');
+  await page.waitForFunction(()=>document.querySelector('#query').placeholder.startsWith('Search Bing'));
+  assert.equal((await page.locator('#google').innerText()).includes('DuckDuckGo'),true);
+  assert.equal((await page.locator('#chatgpt').innerText()).includes('Google'),true);
   await page.locator('#query').fill('mechanics');
   await page.locator('[data-task=study]').click();
   await page.waitForFunction(()=>document.querySelector('#landscape').children.length>0);
@@ -133,6 +137,7 @@ try {
   const frame = page;
   const question=frame.locator('#queryShot');
   await question.waitFor();
+  assert.equal(await frame.locator('[data-provider=perplexity]').getAttribute('aria-pressed'),'true');
   await frame.waitForFunction(()=>document.querySelector('#crop').naturalWidth>0);
   assert.deepEqual(shots,[]);
   assert.deepEqual(await frame.locator('#crop').evaluate(img=>[img.naturalWidth,img.naturalHeight]),[200,120]);

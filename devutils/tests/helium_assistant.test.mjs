@@ -37,8 +37,8 @@ test('Helium patches no longer depend on the retired assistant extension', () =>
 test('the two search surfaces use the same three shortcuts and exact encoding', () => {
   const patch = read('patches/helium/core/search/enter-search-shortcuts.patch');
   assert.ok(patch.includes('control && !shift && !alt && !command'));
-  assert.ok(patch.includes('shortcut != SearchShortcut::kChatGPT &&'));
-  assert.ok(patch.includes('!control || chat_search'));
+  assert.ok(patch.includes('shortcut == SearchShortcut::kNone &&'));
+  assert.ok(patch.includes('!control || ctrl_search'));
   assert.ok(patch.includes('https://chatgpt.com/?hints=search&q='));
   for (let i = 0; i < 16; i++) {
     const event = {ctrlKey:i&1, shiftKey:i&2, altKey:i&4, metaKey:i&8};
@@ -369,4 +369,32 @@ test('a sign-in-only ChatGPT composer cannot receive a question or image', t=>{
   assert.match(providerStep('chatgpt','ready','token','',null).error,/Sign in/);
   assert.equal(field.value,'');
   assert.equal(globalThis.heliumScreenshot,undefined);
+});
+
+test('the Settings page, profile registry and typed allowlist agree', () => {
+  const html = read('chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html');
+  const patch = read('patches/helium/settings/assistant-preferences.patch');
+  const keys = Array.from(html.matchAll(/pref-key="(helium\.assistant\.\w+)"/g), m=>m[1]);
+  assert.equal(new Set(keys).size,22);
+  for (const key of keys) {
+    const type = patch.includes('RegisterBooleanPref("'+key+'"') ? 'Boolean' : 'String';
+    assert.ok(patch.includes('Register'+type+'Pref("'+key+'"'),key);
+    assert.ok(patch.includes('["'+key+'"] = settings_api::PrefType::k'+type),key);
+  }
+  assert.doesNotMatch(patch,/api.?key|password|secret/i);
+});
+
+test('all three new-tab search bindings accept independent overrides and keep URLs intact', () => {
+  for (const engine of ['duckduckgo','chatgpt','bing','google','perplexity']) {
+    const config = {enter:engine,shiftEnter:engine,ctrlEnter:engine};
+    for (const modifiers of [{},{shiftKey:true},{ctrlKey:true}]) {
+      assert.equal(searchEngine(modifiers,config),engine);
+      assert.equal(destination('https://example.org/a',engine),'https://example.org/a');
+      const result = new URL(destination('a&b + ?#',engine));
+      assert.equal(result.searchParams.get('q'),'a&b + ?#');
+      assert.ok(result.hostname.includes(engine), result.hostname);
+    }
+    assert.equal(searchEngine({ctrlKey:true,shiftKey:true},config),null);
+  }
+  assert.equal(searchEngine({ctrlKey:true},{ctrlEnter:'unknown'}),'chatgpt');
 });

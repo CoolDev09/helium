@@ -1,4 +1,154 @@
 <style include="cr-shared-style settings-shared"></style>
+
+<settings-section page-title="Search shortcuts">
+  <div class="cr-row">
+    <div class="flex cr-padded-text">
+      <div>Enter</div>
+      <div class="secondary">For searches in the address bar and new tabs. Web addresses still open directly.</div>
+    </div>
+    <settings-dropdown-menu id="assistant-enter" label="Enter"
+        pref-key="helium.assistant.enter" menu-options="[[engines_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>Shift + Enter</div>
+    </div>
+    <settings-dropdown-menu id="assistant-shiftEnter" label="Shift + Enter"
+        pref-key="helium.assistant.shiftEnter" menu-options="[[engines_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>Ctrl + Enter</div>
+    </div>
+    <settings-dropdown-menu id="assistant-ctrlEnter" label="Ctrl + Enter"
+        pref-key="helium.assistant.ctrlEnter" menu-options="[[engines_]]">
+    </settings-dropdown-menu>
+  </div>
+  <settings-toggle-button id="assistant-borderless" class="hr"
+      pref-key="helium.assistant.borderless"
+      label="Blend the address bar into the toolbar">
+  </settings-toggle-button>
+</settings-section>
+
+<settings-section page-title="Assistant">
+  <settings-toggle-button id="assistant-toolbar"
+      pref-key="helium.assistant.toolbar"
+      label="Show the Assistant button in the toolbar"
+      sub-label="Takes effect in new windows.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-context" class="hr"
+      pref-key="helium.assistant.context"
+      label="Show Assistant in the right-click menu">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-split" class="hr"
+      pref-key="helium.assistant.split"
+      label="Open ChatGPT beside the current tab"
+      sub-label="When off, ChatGPT opens in a separate tab.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-autoPage" class="hr"
+      pref-key="helium.assistant.autoPage"
+      label="Include page text in the assistant preview"
+      sub-label="Review or remove the preview before sending.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-drafts" class="hr"
+      pref-key="helium.assistant.drafts"
+      label="Fill drafts on chatgpt.com">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-apps" class="hr"
+      pref-key="helium.assistant.apps"
+      label="Show the ChatGPT apps picker"
+      sub-label="Choose connected apps for each question. Manage connections in ChatGPT.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-guide" class="hr"
+      pref-key="helium.assistant.guide"
+      label="Allow guided browser actions"
+      sub-label="Each action still needs your approval.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-inline" class="hr"
+      pref-key="helium.assistant.inline"
+      label="Allow inline replies with an OpenAI API key"
+      sub-label="Enter the key in the assistant. It stays in memory until you close the panel.">
+  </settings-toggle-button>
+</settings-section>
+
+<settings-section page-title="Screenshots and keyboard">
+  <div class="cr-row">
+    <div class="flex cr-padded-text">
+      <div>Screenshot service</div>
+      <div class="secondary">Choose a different service on any screenshot before sending.</div>
+    </div>
+    <settings-dropdown-menu id="assistant-provider" label="Screenshot service"
+        pref-key="helium.assistant.provider" menu-options="[[services_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>When the question is empty</div>
+      <div class="secondary">Applies to ChatGPT and Perplexity. Google Lens searches by image.</div>
+    </div>
+    <settings-dropdown-menu id="assistant-imageTask" label="When the question is empty"
+        pref-key="helium.assistant.imageTask" menu-options="[[questions_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>Alt + Shift + A</div>
+    </div>
+    <settings-dropdown-menu id="assistant-altA" label="Alt + Shift + A"
+        pref-key="helium.assistant.altA" menu-options="[[actions_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>Alt + Shift + W</div>
+    </div>
+    <settings-dropdown-menu id="assistant-altW" label="Alt + Shift + W"
+        pref-key="helium.assistant.altW" menu-options="[[actions_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>Alt + Shift + S</div>
+    </div>
+    <settings-dropdown-menu id="assistant-altS" label="Alt + Shift + S"
+        pref-key="helium.assistant.altS" menu-options="[[actions_]]">
+    </settings-dropdown-menu>
+  </div>
+</settings-section>
+
+<settings-section page-title="New tabs and appearance">
+  <div class="cr-row">
+    <div class="flex cr-padded-text">
+      <div>New tab and assistant theme</div>
+    </div>
+    <settings-dropdown-menu id="assistant-theme" label="New tab and assistant theme"
+        pref-key="helium.assistant.theme" menu-options="[[themes_]]">
+    </settings-dropdown-menu>
+  </div>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">
+      <div>New tab background</div>
+    </div>
+    <settings-dropdown-menu id="assistant-background" label="New tab background"
+        pref-key="helium.assistant.background" menu-options="[[backgrounds_]]">
+    </settings-dropdown-menu>
+  </div>
+  <settings-toggle-button id="assistant-showTools" class="hr"
+      pref-key="helium.assistant.showTools"
+      label="Show ChatGPT tools on new tabs">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-showLinks" class="hr"
+      pref-key="helium.assistant.showLinks"
+      label="Show saved shortcuts on new tabs">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-showAssistant" class="hr"
+      pref-key="helium.assistant.showAssistant"
+      label="Show the Assistant button on new tabs">
+  </settings-toggle-button>
+</settings-section>
+
 <settings-section page-title="$i18n{behaviorPageTitle}">
 
   <settings-toggle-button id="newTabNextToActive"

@@ -39,7 +39,7 @@
  #include <cstdio>
  #include <memory>
  #include <optional>
-@@ -1339,8 +1341,38 @@
+@@ -1339,8 +1341,39 @@
            browser->GetType() == BrowserWindowInterface::TYPE_APP_POPUP);
  }
  
@@ -60,6 +60,7 @@
  void RenderViewContextMenu::InitMenu() {
    RenderViewContextMenuBase::InitMenu();
 +  if (GetBrowser() && GetProfile()->IsRegularProfile() &&
++      GetProfile()->GetPrefs()->GetBoolean("helium.assistant.context") &&
 +      source_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() &&
 +      !IsPasswordField()) {
 +    assistant_submenu_.AddItem(kAssistantCapture, u"Ask about a screenshot");
@@ -78,7 +79,7 @@
  
    MaybeAppendGlicSmartSuggestionItem();
  
-@@ -3501,6 +3533,9 @@
+@@ -3501,6 +3534,9 @@
  // Menu delegate functions -----------------------------------------------------
  
  bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
@@ -88,7 +89,7 @@
  #if BUILDFLAG(IS_CHROMEOS)
    // Disable context menu in locked fullscreen mode to prevent users from
    // exiting this mode (the menu is not really disabled as the user can still
-@@ -3946,6 +3981,15 @@
+@@ -3946,6 +3982,15 @@
      return;
    }
    command_executed_ = true;
@@ -140,19 +141,26 @@
  
  #include <stdint.h>
  
-@@ -5657,6 +5658,20 @@
+@@ -5657,6 +5658,27 @@
  // BrowserView, ui::AcceleratorTarget overrides:
  
  bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
 +  if (browser_->GetProfile()->IsRegularProfile() && !IsRunningInForcedAppMode() &&
 +      accelerator.modifiers() == (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN)) {
++    const auto launch = [this](const char* preference) {
++      const auto& action = browser_->GetProfile()->GetPrefs()->GetString(preference);
++      if (action != "ask" && action != "rewrite" && action != "capture") {
++        return false;
++      }
++      return helium_assistant::Launch(GetActiveWebContents(), action);
++    };
 +    switch (accelerator.key_code()) {
 +      case ui::VKEY_A:
-+        return helium_assistant::Launch(GetActiveWebContents(), "ask");
++        return launch("helium.assistant.altA");
 +      case ui::VKEY_W:
-+        return helium_assistant::Launch(GetActiveWebContents(), "rewrite");
++        return launch("helium.assistant.altW");
 +      case ui::VKEY_S:
-+        return helium_assistant::Launch(GetActiveWebContents(), "capture");
++        return launch("helium.assistant.altS");
 +      default:
 +        break;
 +    }
@@ -161,7 +169,7 @@
  #if BUILDFLAG(IS_MAC)
    // Forward accelerators to ExclusiveAccessManager to handle Esc press-and-hold
    // fullscreen exit when native UI has focus on macOS (crbug.com/460745767).
-@@ -6088,6 +6103,14 @@
+@@ -6088,6 +6110,14 @@
    CHECK(focus_manager, base::NotFatalUntil::M162);
  
    // Let's fill our own accelerator table.
@@ -176,7 +184,7 @@
    const bool is_app_mode = IsRunningInForcedAppMode();
  #if BUILDFLAG(IS_CHROMEOS)
    const bool is_captive_portal_signin_window =
-@@ -6136,6 +6159,14 @@
+@@ -6136,6 +6166,14 @@
  #endif
  
      ui::Accelerator accelerator(entry.keycode, entry.modifiers);
@@ -201,17 +209,18 @@
  
  #include <algorithm>
  #include <memory>
-@@ -763,6 +764,16 @@
+@@ -763,6 +764,17 @@
      overflow_button_->SetVisible(false);
    }
  
-+  if (browser_->GetProfile()->IsRegularProfile()) {
++  if (browser_->GetProfile()->IsRegularProfile() &&
++      browser_->GetProfile()->GetPrefs()->GetBoolean("helium.assistant.toolbar")) {
 +    auto* assistant = AddChildView(std::make_unique<ToolbarButton>(
 +        base::BindRepeating([](ToolbarView* toolbar) {
 +          helium_assistant::Launch(toolbar->GetWebContents(), "ask");
 +        }, base::Unretained(this))));
 +    assistant->SetVectorIcon(vector_icons::kChatSparkIcon);
-+    assistant->SetTooltipText(u"Ask ChatGPT (Alt+Shift+A)");
++    assistant->SetTooltipText(u"Ask ChatGPT");
 +    assistant->GetViewAccessibility().SetName(u"Ask ChatGPT");
 +  }
 +

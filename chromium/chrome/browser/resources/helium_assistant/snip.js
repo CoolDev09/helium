@@ -2,7 +2,7 @@
 // Distributed under the terms of the GPL-3.0 license.
 
 import {$,icon,store} from './ui.js';
-import {host,request} from './native.js';
+import {host,request,options} from './native.js';
 import {runShot} from './providers.js';
 import {selectArea,crop} from './capture.js';
 
@@ -11,6 +11,13 @@ const card = $('card'), input = $('queryShot');
 const buttons = [...document.querySelectorAll('[data-provider]')];
 let selected = 'chatgpt', running = false, ready = false;
 let current = null, shot = null, region = null;
+let defaultTask = 'explain';
+const prompts = {
+  explain:'Explain this screenshot clearly and concisely.',
+  text:'Extract the text from this screenshot, preserving its layout.',
+  translate:'Translate the text in this screenshot into English.',
+  solve:'Solve the problem in this screenshot and explain each step.'
+};
 async function resize() {
   if (!region || card.hidden) return;
   const {x,y,w,h} = region;
@@ -24,7 +31,7 @@ function closeCard() {
 function choose(provider) {
   selected = provider;
   for (const button of buttons) button.setAttribute('aria-pressed',String(button.dataset.provider === selected));
-  input.placeholder = selected === 'google' ? 'Add to your image search…' : 'Explain this screenshot…';
+  input.placeholder = selected === 'google' ? 'Add to your image search…' : ({text:'Extract the text…',translate:'Translate to English…',solve:'Solve step by step…'})[defaultTask] || 'Explain this screenshot…';
   $('sendShot').title = 'Ask ' + names[provider] + ' (Enter)';
   input.focus();
 }
@@ -84,7 +91,7 @@ $('askShot').onsubmit = event => {
   $('copyAnswer').hidden = $('view').hidden = $('answer').hidden = true;
   setBusy(true);
   const job = current = {provider:selected, cancelled:false};
-  const query = input.value.trim();
+  const query = input.value.trim() || (selected === 'google' ? '' : prompts[defaultTask]);
   const post = msg => {
     if (job !== current || job.cancelled) return;
     if (msg.text) {
@@ -116,8 +123,11 @@ async function begin() {
   preview.removeAttribute('src');
   preview.remove();
   region = box;
-  document.documentElement.dataset.theme = (await store.get('appearance')).appearance?.theme || 'dark';
-  const provider = (await store.get('shotProvider')).shotProvider;
+  const profile = await options().catch(()=>({}));
+  document.documentElement.dataset.theme = profile.theme || 'dark';
+  defaultTask = Object.hasOwn(prompts,profile.imageTask) ? profile.imageTask : 'explain';
+  const provider = Object.hasOwn(names,profile.provider) ? profile.provider :
+    (await store.get('shotProvider')).shotProvider;
   ready = true;
   card.hidden = input.disabled = false;
   choose(Object.hasOwn(names,provider) ? provider : 'chatgpt');

@@ -1,16 +1,40 @@
 // Copyright 2026 Helium fork contributors.
 // Distributed under the terms of the GPL-3.0 license.
 
-import {webAddress, destination, searchEngine} from './core.js';
+import {webAddress, destination, searchEngine, engines} from './core.js';
 import {$, guard, icon, status, store} from './ui.js';
 
-import {request} from './native.js';
+import {request, options, binding} from './native.js';
 
 const query = $('query');
 const prefs = {theme: 'dark', background: 'plain', showTools: true, showLinks: true, links: []};
 let editing = -1;
+let settings = {};
+function applySettings(next) {
+  settings = next;
+  for (const key of ['theme','background','showTools','showLinks']) {
+    if (key in next) prefs[key] = next[key];
+  }
+  for (const [id, modifiers, shortcut] of [
+    ['perplexity', {}, 'Enter'], ['google', {shiftKey:true}, 'Shift + Enter'],
+    ['chatgpt', {ctrlKey:true}, 'Ctrl + Enter']
+  ]) {
+    const engine = searchEngine(modifiers, settings);
+    const button = $(id);
+    button.lastChild.textContent = (id==='perplexity' ? '' : ' ') + engines[engine];
+    button.title = 'Search with '+engines[engine]+' ('+shortcut+')';
+    button.onclick = () => navigate(engine);
+  }
+  const name = engines[searchEngine({},settings)];
+  query.placeholder = 'Search '+name+' or enter a URL';
+  query.setAttribute('aria-label',query.placeholder);
+  $('side').hidden = next.showAssistant === false;
+  const shortcut = binding(next,'ask');
+  $('side').title = 'Ask ChatGPT'+(shortcut?' ('+shortcut+')':'');
+  render();
+}
 
-function navigate(engine) {
+function navigate(engine = searchEngine({},settings)) {
   const url = destination(query.value, engine);
   if (url) location.assign(url);
   else {
@@ -22,13 +46,10 @@ $('search').onsubmit = event => { event.preventDefault(); navigate(); };
 query.onkeydown = event => {
   if (event.key !== 'Enter' || event.isComposing) return;
   event.preventDefault();
-  const engine = searchEngine(event);
+  const engine = searchEngine(event,settings);
   if (engine) navigate(engine);
 };
 query.oninput = () => status();
-for (const engine of ['perplexity', 'google', 'chatgpt']) {
-  $(engine).onclick = () => navigate(engine);
-}
 for (const button of document.querySelectorAll('#side,[data-task]')) {
   button.onclick = guard(async () => {
     const text = query.value.trim();
@@ -105,16 +126,21 @@ $('style').onclick = () => {
     const field = $(id);
     const prop = field.type === 'checkbox' ? 'checked' : 'value';
     field[prop] = prefs[id];
-    field.onchange = guard(async () => { prefs[id] = field[prop]; await save(); });
+    field.onchange = guard(async () => {
+      applySettings(await request('saveOptions',{[id]:field[prop]}));
+      await save();
+    });
   }
   $('options').showModal();
 };
-Object.assign(prefs, (await store.get('appearance')).appearance);
-render();
+const saved = (await store.get('appearance')).appearance;
+Object.assign(prefs, saved);
+applySettings(await options('appearance',saved).catch(()=>({})));
+window.addEventListener('focus',()=>options().then(applySettings).catch(()=>{}));
 window.addEventListener('storage', event => {
   if (event.key === 'appearance' && event.newValue) {
-    Object.assign(prefs, JSON.parse(event.newValue));
-    render();
+    prefs.links = JSON.parse(event.newValue).links || [];
+    options().then(applySettings).catch(render);
   }
 });
 
