@@ -14,6 +14,7 @@ FILES = {13550: 'actions.js', 13560: 'providers.js', 13562: 'snip.js'}
 
 
 def unpack(buf):
+    """Validate the pack index and split its resource payloads."""
     version, _, count, aliases = struct.unpack_from('<IBxxxHH', buf)
     if version != 5:
         raise ValueError('Expected Chromium DataPack v5')
@@ -28,6 +29,7 @@ def unpack(buf):
 
 
 def refresh(buf):
+    """Replace the screenshot scripts and verify the rebuilt pack."""
     if hashlib.sha256(buf).hexdigest() != ORIGINAL:
         raise ValueError('Expected the unmodified Windows x64 request 8 browser')
     header, resources = unpack(buf)

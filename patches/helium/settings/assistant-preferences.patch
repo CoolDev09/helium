@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -113,6 +113,28 @@
+@@ -121,6 +121,28 @@
  void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
 +  registry->RegisterStringPref("helium.assistant.enter", "perplexity");
 +  registry->RegisterStringPref("helium.assistant.shiftEnter", "google");
@@ -31,7 +31,7 @@
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF;
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -676,6 +676,28 @@
+@@ -717,6 +717,28 @@
    (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumUiDensity] = settings_api::PrefType::kNumber;
