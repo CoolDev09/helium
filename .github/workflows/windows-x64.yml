@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 12
+          fetch-depth: 24
           path: win/helium-chromium
           persist-credentials: false
       - &deps
@@ -197,7 +197,7 @@ jobs:
       # A later push or an expired checkpoint uses the usual clean build.
       - name: Recover verified request 8 stage three for the settings build
         id: recovery
-        if: github.event.before == '302bcaaa95583906d10a2519691ef274813d276d'
+        if: github.event.before == 'ad6b829607a709db662880cc634e25807b72f407'
         shell: pwsh
         env:
           RECOVERY_TOKEN: ${{ github.token }}
@@ -205,6 +205,17 @@ jobs:
           node --version
           node ./win/helium-chromium/.github/actions/windows-checkpoint/recover.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Checkpoint recovery could not finish safely.' }
+      # Start with a short compiler pass before another costly transfer.
+      - name: Compile native menu and assistant changes on the restored tree
+        if: steps.recovery.outputs.restored == 'true'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          $PSNativeCommandUseErrorActionPreference = $false
+          python -B .\helium-chromium\.github\actions\windows-checkpoint\compile_stage.py 420
+          $result = $LASTEXITCODE
+          if ($result -notin @(0,42)) { throw "Native compilation failed ($result)." }
+          exit 0
       - name: Prepare Chromium and generate the build graph once
         if: steps.recovery.outputs.restored != 'true'
         shell: pwsh
@@ -289,7 +300,8 @@ jobs:
         run: |
           Set-Location -LiteralPath $env:HE_ROOT
           $PSNativeCommandUseErrorActionPreference = $false
-          $seconds = if ($env:HE_STAGE -eq 'part01') { 300 } else { 7200 }
+          $proof = Test-Path -LiteralPath 'build\src\out\Default\helium-native-priority-complete'
+          $seconds = if ($env:HE_STAGE -eq 'part01' -and !$proof) { 300 } else { 7200 }
           $tail = [System.Collections.Generic.Queue[string]]::new()
           $next = Get-Date
           $diagnostics = 0

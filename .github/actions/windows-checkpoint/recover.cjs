@@ -21,6 +21,8 @@ const patches = [
 const copied = [
   ...['actions','core','home','native','panel','providers','snip'].map(
     name => 'chromium/chrome/browser/resources/helium_assistant/' + name + '.js'),
+  'chromium/chrome/browser/resources/helium_assistant/snip.html',
+  'chromium/chrome/browser/resources/helium_assistant/ui.css',
   ...['html','ts'].map(ext =>
     'chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.' + ext),
   'chromium/chrome/browser/ui/views/frame/helium_assistant.cc'
@@ -72,8 +74,13 @@ async function repair(src) {
     if (!next.length || next.length !== previous.length) throw Error('Hunk mismatch: '+path);
     for (const [i,h] of next.entries()) {
       const a = previous[i];
-      if (h.name !== a.name || h.before !== a.before) throw Error('Preimage mismatch: '+path);
-      const from = path === newPatch ? h.before : a.after;
+      // The crash fix needs five extra context lines before the old hook.
+      const dispatcher = '}\n\nvoid RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {\n' +
+        '  RenderViewContextMenuBase::ExecuteCommand(id, event_flags);\n  if (command_executed_) {\n';
+      const prefix = h.name.endsWith('/render_view_context_menu.cc') &&
+        h.before === dispatcher + a.before ? dispatcher : '';
+      if (h.name !== a.name || h.before !== prefix + a.before) throw Error('Preimage mismatch: '+path);
+      const from = path === newPatch ? h.before : prefix + a.after;
       if (from === h.after) continue;
       const filename = join(src,h.name);
       const text = await fs.readFile(filename,'utf8');

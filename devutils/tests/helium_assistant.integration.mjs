@@ -18,6 +18,7 @@ context.setDefaultTimeout(16000);
 const page = context.pages()[0];
 const shots = [];
 const chats = [];
+let failure = '';
 function mockChat(chat) {
   return '<!doctype html><main><form><textarea id="'+(chat?'prompt-textarea':'ask-input')+'"></textarea>'+
     '<input type="file" accept="image/*"><button type="submit" aria-label="Submit" data-testid="send-button">Send</button></form></main>'+
@@ -43,7 +44,10 @@ await context.route('**/*',async route=>{
   }
   if (route.request().resourceType() !== 'document') return route.abort();
   let body;
-  if (url.hostname === 'test.invalid') body='<!doctype html><main><h1>Page to capture</h1><p>Sample</p></main>';
+  if (failure==='login') body='<main role="dialog">Sign in to upload files</main>';
+  else if (failure==='400') body='<title>Error 400 (Bad Request)</title><p>Malformed or illegal request</p>';
+  else if (failure==='loading') body='<main>Loading</main>';
+  else if (url.hostname === 'test.invalid') body='<!doctype html><main><h1>Page to capture</h1><p>Sample</p></main>';
   else if (['chatgpt.com','www.perplexity.ai'].includes(url.hostname)) body=mockChat(url.hostname==='chatgpt.com');
   else if (url.hostname === 'www.google.com') {
     if (url.pathname === '/') body='<input type=file accept="image/*" name=encoded_image onchange="location.href=\'/search?photo=1\'">';
@@ -142,10 +146,27 @@ try {
   assert.deepEqual(shots,[]);
   assert.deepEqual(await frame.locator('#crop').evaluate(img=>[img.naturalWidth,img.naturalHeight]),[200,120]);
   console.log('PASS actual screenshot crop and no traffic before Ask');
+  for (const [provider,mode,expected] of [['perplexity','login',/Sign in to Perplexity/],['google','400',/400/],['chatgpt','loading',/Cancelled/]]) {
+    failure=mode;
+    await frame.locator('[data-provider='+provider+']').click();
+    await question.fill('rainbow');
+    await frame.locator('#sendShot').click();
+    if(mode==='loading') {
+      await frame.locator('#view').waitFor();
+      await frame.locator('#cancel').click();
+    }
+    await frame.locator('#retry').waitFor({timeout:8000});
+    assert.match(await frame.locator('#progress').innerText(),expected);
+    assert.equal(await question.inputValue(),'rainbow');
+    assert.equal(await frame.locator('#crop').evaluate(img=>img.naturalWidth),200);
+    assert.deepEqual(chats,[]);
+  }
+  failure='';
+  console.log('PASS login, malformed image request and cancel keep the crop and question');
   for(const id of ['chatgpt','perplexity','google']){
     await frame.locator('[data-provider='+id+']').click();
     await question.fill('test-'+id);
-    await frame.locator('#sendShot').click();
+    await frame.locator(id==='chatgpt'?'#retry':'#sendShot').click();
     const answer=frame.locator('#answer');
     // The tab link is available during handoff. Only the end of the job unblocks editing.
     await frame.waitForFunction(()=>!document.querySelector('#queryShot').readOnly);

@@ -16,7 +16,7 @@ proc.on('exit',(code)=>{died=true;console.log('Exit',code)});
 proc.on('error',console.error);
 proc.stderr.on('data',buf=>console.log('stderr',String(buf).slice(0,350)));
 let ws,seq=0,callbacks=new Map();
-const timer=setTimeout(()=>{proc.kill();console.error('Timed out');process.exit(1)},90000);
+const timer=setTimeout(()=>{proc.kill();console.error('Timed out');process.exit(1)},115000);
 function c(method,params={},sessionId) {
   const id=++seq;
   return new Promise((ok,no)=>{callbacks.set(id,{ok,no});ws.send(JSON.stringify({id,method,params,sessionId}));});
@@ -103,8 +103,8 @@ try {
      }
    })(document)`;
    await waitFor(s,deep+`?.querySelector('#assistant-enter')?.getSelectedValue?.()==='perplexity'`,180);
-   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),26);
-   for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google'],['selectionTarget','background']]){
+   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),29);
+   for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google'],['selectionTarget','background'],['shotTimeout','180']]){
      await read(s,`(()=>{const choice=${deep}.querySelector('#assistant-${id}').shadowRoot.querySelector('select');
        choice.value='${value}';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
      await waitFor(s,deep+`.querySelector('#assistant-${id}').pref?.value==='${value}'`);
@@ -115,11 +115,21 @@ try {
      await read(s,toggle+`.click()`);
      await waitFor(s,toggle+`?.pref?.value===false`);
    }
-   await c('Page.navigate',{url:'chrome://helium-assistant/'},s);
+   await c('Page.navigate',{url:'chrome://newtab/'},s);
    await waitFor(s,`document.getElementById('query')?.placeholder.startsWith('Search DuckDuckGo')`);
    assert.ok(await read(s,`document.getElementById('google').innerText.includes('ChatGPT') &&
      document.getElementById('chatgpt').innerText.includes('Google')`));
    console.log('PASS native settings and independent Enter, Shift+Enter and Ctrl+Enter bindings');
+   await read(s,`document.getElementById('query').value='rainbow';document.getElementById('side').click()`);
+   const assistant = await tab(t=>t.url.includes('/panel.html'));
+   await waitFor(assistant,`document.querySelector('#question')?.value==='rainbow'`);
+   for (const [task,expected] of [['write','Help me write'],['study','Quiz me'],['research','Research'],['image','rainbow']]) {
+     await read(s,`document.querySelector('[data-task="${task}"]').click()`);
+     await waitFor(assistant,`document.querySelector('#question')?.value.startsWith('${expected}')`);
+   }
+   await read(assistant,`document.querySelector('#closePanel').click()`);
+   await delay(600);
+   console.log('PASS actual new-tab routing to all five panel commands');
  }
  await c('Page.navigate',{url:'https://test.invalid/'},s);
  await waitFor(s,'document.querySelector("h1")?.innerText==="Test page for Helium"');

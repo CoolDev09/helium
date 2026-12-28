@@ -264,3 +264,12 @@ dialog textarea { resize:vertical; color:var(--ink); background:var(--paper); pa
 
 .snip #screen { position:fixed; inset:0; width:100%; height:100%; object-fit:fill; }
 .snip dialog::backdrop { background:transparent; }
+
+.home #search .row { flex-wrap:wrap; gap:5px; }
+.home #search :is(.hint,.engine) { gap:6px; color:var(--ink); font-weight:500; font-size:12px; }
+.home #search kbd:not([hidden]) { display:inline-block; font:500 11px/1.4 system-ui; border:1px solid var(--line); border-radius:5px; padding:2px 5px; background:var(--paper); color:var(--ink); }
+#providers button[aria-pressed="true"] { color:var(--accent); font-weight:650; background:var(--surface); box-shadow:inset 0 0 0 1px var(--accent); }
+#providers button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+#result .row { flex-wrap:wrap; }
+#progress { color:var(--ink); font-size:13px; }
+#result #retry { color:var(--accent); font-weight:650; background:var(--tint); }

@@ -239,6 +239,17 @@ export function providerStep(id, phase, token, question, image) {
     (!location.search || (google && location.search === '?hl=en'));
   const results = google ? /^\/(?:search|v3\/results)\/?$/.test(path) :
     chat ? /^\/c\/[\w-]+\/?$/.test(path) : /^\/search\/[\w.-]+\/?$/.test(path);
+  // Check error pages before matching the path. An upload can fail on a
+  // different first-party endpoint, before the results page even exists.
+  const title = document.title || '';
+  const prefix = document.body?.innerText?.slice(0,650) || '';
+  if (google && (/(\b400\b.*(error|bad request)|error\s*400)/i.test(title) ||
+      /malformed or illegal request|400\.\s*that.s an error/i.test(prefix))) {
+    return {error:'Google rejected the image search (400). Retry with a smaller crop or choose another service.'};
+  }
+  if (/^(?:error\s*)?(?:403|429|50[0234])\b|too many requests|service unavailable/i.test(title)) {
+    return {error:'The service is unavailable or rate limited. Wait before trying again.'};
+  }
   if (!first && !results) return blocked;
   const one = (selector,root=document) => root.querySelector(selector);
   const all = (selector,root=document) => [...root.querySelectorAll(selector)];
@@ -292,6 +303,16 @@ export function providerStep(id, phase, token, question, image) {
   const hasImage = root => !!find(attachment,root) || root.innerText?.includes('screenshot.png');
   const isBusy = root => !!find('[role=progressbar],[aria-busy=true],[data-uploading=true],[aria-label*="uploading" i]',root);
   const loggedOut = {error:'Sign in to '+(chat?'ChatGPT':'Perplexity')+' in Helium to attach images. Then try again.'};
+  if (!google) {
+    const notice = text(find('[role=dialog],[role=alert],[data-testid*="toast"]'));
+    const needsLogin = /(?:log in|sign in|sign up|create (?:an? )?account).{0,100}(?:upload|attach|add files|share images)|(?:upload|attach).{0,80}(?:log in|sign in|sign up)/i;
+    if (needsLogin.test(normalize(notice)) || (first && needsLogin.test(normalize(prefix)))) {
+      return loggedOut;
+    }
+    if (/upload failed|unable to upload|file too large|upload limit|unsupported file|file uploads? (?:are )?unavailable/i.test(notice)) {
+      return {error:'The service rejected the attachment. Check your upload access or try a smaller crop.'};
+    }
+  }
   if (find('input[type="password"],iframe[src*="challenges.cloudflare.com"],iframe[title*="recaptcha" i]')) return blocked;
 
   // Probe without the crop or query until the actual composer has mounted.
@@ -299,16 +320,16 @@ export function providerStep(id, phase, token, question, image) {
     if (!first || already?.attached) return blocked;
     if (document.readyState === 'loading') return wait;
     if (google) {
-      let file = one('input[type=file][name="encoded_image"]');
-      if (!file) {
-        const launch = find('[aria-label="Search by image" i],[title="Search by image" i]');
-        if (launch && !already) {
-          globalThis.heliumScreenshot = {token};
-          launch.click();
-          return wait;
-        }
-        file = one('[role=dialog] input[type=file][accept*="image"]');
+      // Let Lens initialise its upload form and session before setting a file.
+      const launch = find('[aria-label="Search by image" i],[title="Search by image" i]');
+      if (launch && !already) {
+        globalThis.heliumScreenshot = {token};
+        launch.click();
+        return wait;
       }
+      const file = one('[role=dialog] input[type=file][name="encoded_image"]') ||
+        one('input[type=file][name="encoded_image"]') ||
+        one('[role=dialog] input[type=file][accept*="image"]');
       if (!file) return wait;
       if (file.files.length || file.disabled) return blocked;
       if (phase === 'ready') return {next:'attach'};
@@ -323,6 +344,7 @@ export function providerStep(id, phase, token, question, image) {
     const composer = controls(field);
     if (one('[aria-label*="add files" i][aria-label*="log in" i], [aria-label*="attach" i][aria-label*="sign in" i]',composer)) return loggedOut;
     const file = picker(composer) || picker(document);
+    if (!file && find('a[href*="/auth/login"],[data-testid="login-button"],button[aria-label="Sign in" i]')) return loggedOut;
     if (normalize(contents(field)) || find(responseSelector) || hasImage(composer) || file?.files.length) {
       return {error:'A draft or conversation is already open. Nothing was replaced.'};
     }
@@ -353,7 +375,8 @@ export function providerStep(id, phase, token, question, image) {
     if (google || !first || already?.token !== token || !already.attached || already.submitted) return blocked;
     const field = editor();
     if (!field || normalize(contents(field)) !== normalize(question)) {
-      return {error:'The draft changed. Check the provider tab.'};
+      if (find('a[href*="/auth/login"],[data-testid="login-button"],button[aria-label="Sign in" i]')) return loggedOut;
+      return {error:'The service cleared or changed the draft before sending. Check your sign-in and retry.'};
     }
     const composer = controls(field);
     if (composer !== already.composer && field !== already.field) return blocked;
@@ -376,19 +399,24 @@ export function providerStep(id, phase, token, question, image) {
 
   if (phase === 'refine') {
     if (!google || !results) return wait;
-    const field = find('input[placeholder*="Add to your search" i],textarea[placeholder*="Add to your search" i],input[name=q],textarea[name=q]');
+    const refinement = find('input[placeholder*="Add to your search" i],textarea[placeholder*="Add to your search" i],input[aria-label*="Add to your search" i],textarea[aria-label*="Add to your search" i]');
+    const field = refinement || find('input[name=q],textarea[name=q]');
     if (!field || field.disabled || field.readOnly) return wait;
     if (normalize(contents(field)) && normalize(contents(field)) !== normalize(question)) {
       return {error:'The image search already contains text. Continue in Google Lens.'};
     }
     const form = field.form;
     if (!form || !allowed.google.includes(new URL(form.action,location.href).origin)) return wait;
+    // Never degrade an image query into a plain text-only Google search.
+    if (!refinement && !one('input[name=vsrid],input[name=vsint],input[name=lns_surface],input[name=gsessionid]',form)) return wait;
     if (already?.refined) return blocked;
     field.focus({preventScroll:true});
     if (!field.value && !document.execCommand('insertText',false,question)) return wait;
     if (normalize(field.value) !== normalize(question)) return blocked;
     globalThis.heliumScreenshot = {token, refined:true, url:location.href};
-    form.requestSubmit();
+    const submit = find('button[type=submit],input[type=submit],button[aria-label="Search" i]',form);
+    if (submit && !disabled(submit)) submit.click();
+    else form.requestSubmit();
     return {next:'read'};
   }
 
@@ -406,7 +434,15 @@ export function providerStep(id, phase, token, question, image) {
   }
   if (!results && !(already?.token === token && already.submitted)) return wait;
   const reply = all(responseSelector).filter(visible).at(-1);
-  if (!reply) return wait;
+  if (!reply) {
+    if (already?.submitted && !results) {
+      const field = editor();
+      if (field && normalize(contents(field)) === normalize(question) && !find('button[data-testid="stop-button"],button[aria-label*="Stop generating" i]')) {
+        return {draft:true};
+      }
+    }
+    return wait;
+  }
   const answer = text(one('.markdown',reply) || reply);
   const streaming = !!find('button[data-testid="stop-button"],button[aria-label*="Stop generating" i],button[aria-label="Stop" i],.result-streaming');
   return answer ? {text:answer,streaming} : wait;

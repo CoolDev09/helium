@@ -375,7 +375,7 @@ test('the Settings page, profile registry and typed allowlist agree', () => {
   const html = read('chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html');
   const patch = read('patches/helium/settings/assistant-preferences.patch');
   const keys = Array.from(html.matchAll(/pref-key="(helium\.assistant\.\w+)"/g), m=>m[1]);
-  assert.equal(new Set(keys).size,26);
+  assert.equal(new Set(keys).size,29);
   for (const key of keys) {
     const type = patch.includes('RegisterBooleanPref("'+key+'"') ? 'Boolean' : 'String';
     assert.ok(patch.includes('Register'+type+'Pref("'+key+'"'),key);
@@ -430,4 +430,32 @@ test('selection search is native, opt-in per query, and independently configurab
   for(const target of ['NewForegroundTab','NewBackgroundTab','CurrentTab']){
     assert.ok(click.includes('Disposition::k'+target));
   }
+});
+
+test('Helium commands are excluded from Chromium-only command recording', () => {
+  const handler = component.slice(component.indexOf('void RenderViewContextMenu::ExecuteCommand('));
+  assert.match(handler, /if \(id < kAssistantMenu \|\| id > kSelectionPerplexity\) \{\n\+    RenderViewContextMenuBase::ExecuteCommand/);
+  assert.ok(handler.includes('tasks.at(id - kAssistantCapture)'));
+  assert.ok(handler.includes('params_.selection_text'));
+  assert.ok(native.includes('frame != contents->GetPrimaryMainFrame()'));
+  assert.ok(native.includes('const GURL& url = frame->GetLastCommittedURL()'));
+});
+
+test('dropdown properties have typed Polymer class members', () => {
+  const ts = read('chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.ts');
+  const names = Array.from(ts.matchAll(/^      (\w+_): \{/gm),m=>m[1]);
+  assert.equal(names.length,8);
+  for (const name of names) assert.ok(ts.includes('protected declare '+name+': DropdownMenuOptionList;'),name);
+});
+
+test('surface provider failures before sending or testing for a changed draft', t => {
+  t.after(()=>{delete globalThis.location;delete globalThis.document;});
+  globalThis.location = new URL(providers.perplexity.url);
+  globalThis.document = {title:'Search',body:{innerText:'Sign in to upload files'},querySelectorAll:()=>[]};
+  for (const phase of ['ready','attach','submit','read']) {
+    assert.match(providerStep('perplexity',phase,'unique','rainbow',null).error,/Sign in to Perplexity/);
+  }
+  globalThis.location = new URL('/upload',providers.google.url);
+  globalThis.document.title = 'Error 400 (Bad Request)';
+  assert.match(providerStep('google','read','unique','rainbow',null).error,/400/);
 });

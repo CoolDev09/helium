@@ -154,7 +154,17 @@
  #if BUILDFLAG(IS_CHROMEOS)
    // Disable context menu in locked fullscreen mode to prevent users from
    // exiting this mode (the menu is not really disabled as the user can still
-@@ -3946,6 +4047,40 @@
+@@ -3941,11 +4042,57 @@
+ }
+ 
+ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+-  RenderViewContextMenuBase::ExecuteCommand(id, event_flags);
++  // Chromium's dispatcher first records a UMA command. Fork-only IDs are
++  // outside its table and RecordUsedItem treats unknown IDs as fatal.
++  if (id < kAssistantMenu || id > kSelectionPerplexity) {
++    RenderViewContextMenuBase::ExecuteCommand(id, event_flags);
++  }
+   if (command_executed_) {
      return;
    }
    command_executed_ = true;
@@ -184,7 +194,15 @@
 +    return;
 +  }
 +
++  if (id == kAssistantMenu || id == kSelectionSearchMenu) {
++    return;
++  }
 +  if (id >= kAssistantCapture && id <= kAssistantTranslate) {
++    if (!IsCommandIdEnabled(id) || IsPasswordField() ||
++        !GetProfile()->GetPrefs()->GetBoolean("helium.assistant.context") ||
++        !source_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++      return;
++    }
 +    static constexpr auto tasks = std::to_array<std::string_view>({
 +        "capture", "summary", "ask", "explain", "check", "study",
 +        "rewrite", "translate"});

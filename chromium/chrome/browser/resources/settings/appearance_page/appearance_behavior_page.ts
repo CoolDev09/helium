@@ -8,6 +8,7 @@ import '../settings_page/settings_section.js';
 
 import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js';
 
+import type {DropdownMenuOptionList} from '../controls/settings_dropdown_menu.js';
 import {getTemplate} from './appearance_behavior_page.html.js';
 
 export class AppearanceBehaviorPageElement extends PolymerElement {
@@ -42,6 +43,14 @@ export class AppearanceBehaviorPageElement extends PolymerElement {
           {name: 'ChatGPT', value: 'chatgpt'},
           {name: 'Perplexity', value: 'perplexity'},
           {name: 'Google Lens', value: 'google'},
+        ],
+      },
+      timeouts_: {
+        type: Array,
+        value: () => [
+          {name: '45 seconds', value: '45'},
+          {name: '90 seconds', value: '90'},
+          {name: '3 minutes', value: '180'},
         ],
       },
       questions_: {
@@ -80,6 +89,15 @@ export class AppearanceBehaviorPageElement extends PolymerElement {
       },
     };
   }
+
+  protected declare engines_: DropdownMenuOptionList;
+  protected declare selectionTargets_: DropdownMenuOptionList;
+  protected declare services_: DropdownMenuOptionList;
+  protected declare timeouts_: DropdownMenuOptionList;
+  protected declare questions_: DropdownMenuOptionList;
+  protected declare actions_: DropdownMenuOptionList;
+  protected declare themes_: DropdownMenuOptionList;
+  protected declare backgrounds_: DropdownMenuOptionList;
 
   static get template() {
     return getTemplate();

@@ -31,9 +31,11 @@
       <div class="row">
         <strong id="by"></strong>
         <button id="copyAnswer" class="quiet" hidden>Copy</button>
+        <button type="button" id="retry" class="quiet" hidden>Retry</button>
+        <button type="button" id="cancel" class="quiet" hidden>Cancel</button>
         <button id="view" class="quiet" hidden>View tab</button>
       </div>
-      <div id="progress" role="status"></div>
+      <div id="progress" role="status" aria-live="polite"></div>
       <div id="answer" tabindex="0" hidden></div>
     </section>
   </main>

@@ -11,7 +11,17 @@ const card = $('card'), input = $('queryShot');
 const buttons = [...document.querySelectorAll('[data-provider]')];
 let selected = 'chatgpt', running = false, ready = false;
 let current = null, shot = null, region = null;
-let defaultTask = 'explain';
+let defaultTask = 'explain', timeout = 90000, enterSends = true;
+function sendLabel() { return 'Ask '+names[selected]+(enterSends?' (Enter)':''); }
+function fail(job, message) {
+  if (!job || current !== job || job.cancelled) return;
+  clearTimeout(job.timer);
+  job.cancelled = true;
+  setBusy(false);
+  $('progress').textContent = message;
+  $('retry').hidden = false;
+  $('view').hidden = !job.tabId;
+}
 const prompts = {
   explain:'Explain this screenshot clearly and concisely.',
   text:'Extract the text from this screenshot, preserving its layout.',
@@ -32,7 +42,9 @@ function choose(provider) {
   selected = provider;
   for (const button of buttons) button.setAttribute('aria-pressed',String(button.dataset.provider === selected));
   input.placeholder = selected === 'google' ? 'Add to your image search…' : ({text:'Extract the text…',translate:'Translate to English…',solve:'Solve step by step…'})[defaultTask] || 'Explain this screenshot…';
-  $('sendShot').title = 'Ask ' + names[provider] + ' (Enter)';
+  $('sendShot').title = sendLabel();
+  $('scope').textContent = 'Send this crop and question to '+names[selected];
+  if (!running && current && current.provider !== selected) $('result').hidden = true;
   input.focus();
 }
 function setBusy(value) {
@@ -41,7 +53,9 @@ function setBusy(value) {
   for (const button of buttons) button.disabled = running;
   $('sendShot').disabled = !ready;
   $('sendShot').setAttribute('aria-label', running ? 'Stop' : 'Ask ' + names[selected]);
-  $('sendShot').title = running ? 'Stop' : 'Ask ' + names[selected] + ' (Enter)';
+  $('sendShot').title = running ? 'Cancel request' : sendLabel();
+  $('cancel').hidden = !running;
+  $('retry').hidden = true;
   $('sendShot').replaceChildren(icon(running ? 'stop' : 'arrow'));
 }
 for (const button of buttons) button.onclick = () => choose(button.dataset.provider);
@@ -54,7 +68,7 @@ $('zoom').onclick = () => {
   $('zoom').setAttribute('aria-expanded',String(!$('large').hidden));
 };
 input.onkeydown = event => {
-  if (event.key === 'Enter' && !event.isComposing && !event.shiftKey) {
+  if (enterSends && event.key === 'Enter' && !event.isComposing && !event.shiftKey) {
     event.preventDefault();
     if (!running) $('askShot').requestSubmit();
   }
@@ -67,18 +81,30 @@ $('copyAnswer').onclick = async () => {
 };
 $('view').onclick = async () => {
   if (!current?.tabId) return;
-  current.viewed = true;
-  await host.activate(current.tabId);
+  const job = current;
+  job.viewed = true;
+  if (running || !$('retry').hidden) fail(job,'Check the service tab. Return to this page to retry.');
+  job.cancelled = true;
+  clearTimeout(job.timer);
+  try {
+    await host.activate(job.tabId);
+    $('view').hidden = true;
+    if (!$('retry').hidden) $('progress').textContent = 'Automatic delivery stopped. Check for an existing request before retrying.';
+  } catch {
+    $('progress').textContent = 'The service tab is unavailable. Your crop and question are still here.';
+    $('view').hidden = true;
+    $('retry').hidden = false;
+  }
 };
+$('retry').onclick = () => { if (!running) $('askShot').requestSubmit(); };
+$('cancel').onclick = () => { if (running) $('askShot').requestSubmit(); };
 $('askShot').onsubmit = event => {
   event.preventDefault();
   if (!ready) return;
   if (running) {
-    current.cancelled = true;
+    fail(current,'Cancelled. The service may already have received your question.');
+    $('view').hidden = true;
     request('release').catch(() => {});
-    current = null;
-    setBusy(false);
-    $('progress').textContent = 'Stopped. The service may already have received the question.';
     return;
   }
   $('result').hidden = false;
@@ -91,6 +117,9 @@ $('askShot').onsubmit = event => {
   $('copyAnswer').hidden = $('view').hidden = $('answer').hidden = true;
   setBusy(true);
   const job = current = {provider:selected, cancelled:false};
+  // This also covers a stalled browser callback or navigation with no result.
+  job.timer = setTimeout(() => fail(job,
+    names[job.provider]+' timed out. Check for an existing submission before retrying.'), timeout);
   const query = input.value.trim() || (selected === 'google' ? '' : prompts[defaultTask]);
   const post = msg => {
     if (job !== current || job.cancelled) return;
@@ -101,12 +130,15 @@ $('askShot').onsubmit = event => {
     $('progress').textContent = msg.status || '';
     $('view').hidden = !job.tabId;
     $('view').title = 'Open '+names[job.provider]+' and stop automatic delivery';
-    if (msg.done) setBusy(false);
+    if (msg.done) {
+      clearTimeout(job.timer);
+      setBusy(false);
+    }
   };
   request('release').then(async () => {
     await store.set({shotProvider:selected}).catch(() => {});
     if (!job.cancelled) await runShot(host,shot,job.provider,query,job,post);
-  }).catch(error => post({done:true,status:error.message || 'Could not complete this request.'}));
+  }).catch(error => fail(job,error.message || 'Could not complete this request.'));
 };
 
 // This document lives in a browser-owned view. The source page never
@@ -125,6 +157,8 @@ async function begin() {
   region = box;
   const profile = await options().catch(()=>({}));
   document.documentElement.dataset.theme = profile.theme || 'dark';
+  enterSends = profile.shotEnter !== false;
+  if (['45','90','180'].includes(profile.shotTimeout)) timeout = Number(profile.shotTimeout)*1000;
   defaultTask = Object.hasOwn(prompts,profile.imageTask) ? profile.imageTask : 'explain';
   const provider = Object.hasOwn(names,profile.provider) ? profile.provider :
     (await store.get('shotProvider')).shotProvider;

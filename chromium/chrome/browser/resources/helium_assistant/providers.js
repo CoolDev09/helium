@@ -30,7 +30,8 @@ export async function runShot(host, shot, id, query, job, post) {
   job.tabId = target.id;
   const token = crypto.randomUUID();
   let phase = 'ready', started = Date.now(), previous = '', stable = 0;
-  let attempts = 0;
+  let attempts = 0, draftSince = 0, waiting = false;
+  post({status:'Checking '+service.name+' for upload access…'});
   while (!job.cancelled) {
     const tab = await host.tab(target.id);
     // Use the actual browser tab state. Chromium can mark an inactive
@@ -49,6 +50,11 @@ export async function runShot(host, shot, id, query, job, post) {
         read:'No reply detected. Check the tab before retrying to avoid a duplicate.'
       };
       throw new Error(service.name+' · '+issue[phase]);
+    }
+    if (tab.unreachable && !tab.pendingUrl) throw new Error(service.name+' could not load. Check your connection and retry.');
+    if (!waiting && phase==='ready' && Date.now()-started>5500) {
+      waiting = true;
+      post({status:service.name+' is still loading. Check View tab for sign-in or a verification prompt.'});
     }
     if (!tab.url || tab.pendingUrl || tab.url === 'about:blank') {
       await pause(400);
@@ -75,12 +81,20 @@ export async function runShot(host, shot, id, query, job, post) {
     }
     if (job.cancelled) return;
     if (result.error) throw new Error(result.error);
+    if (result.draft) {
+      if (!draftSince) {
+        draftSince = Date.now();
+        post({status:'Draft is still in '+service.name+'. Waiting for confirmation…'});
+      } else if (Date.now()-draftSince >= 4500) {
+        throw new Error('Draft filled but sending was not confirmed. Check View tab before retrying.');
+      }
+    } else draftSince = 0;
     if (result.next) {
       phase = result.next;
       started = Date.now();
       attempts = 0;
-      const label = {attach:'Attaching screenshot…', submit:'Checking image and question…',
-        refine:'Adding your question to Lens…', read:'Waiting for an answer…'};
+      const label = {attach:'Attaching screenshot…', submit:'Draft filled. Checking the image upload…',
+        refine:'Adding your question to Lens…', read:id==='google' ? 'Checking Lens results…' : 'Send requested. Waiting for a reply…'};
       post({status:label[phase]});
     } else if (result.text) {
       const changed = previous !== result.text;
@@ -89,7 +103,7 @@ export async function runShot(host, shot, id, query, job, post) {
         previous = result.text;
         post({text:previous,status:'Receiving answer…'});
       } else if (!result.streaming && Date.now()-stable >= 2200) {
-        post({text:previous,done:true,status:result.matches ? 'Matching results' : ''});
+        post({text:previous,done:true,status:result.matches ? 'Matching results' : 'Answer received'});
         return;
       }
     }

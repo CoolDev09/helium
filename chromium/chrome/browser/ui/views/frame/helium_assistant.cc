@@ -17,6 +17,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
 #include "base/task/bind_post_task.h"
+#include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
@@ -131,6 +132,7 @@ class Surface : public base::SupportsUserData::Data,
     info.Set("documentId", Document(tab));
     info.Set("pendingUrl", !!tab->GetController().GetPendingEntry());
     info.Set("status", tab->IsLoading() ? "loading" : "complete");
+    info.Set("unreachable", tab->GetPrimaryMainFrame()->IsErrorDocument());
     info.Set("splitViewId", tabs()->GetSplitForTab(index) ? 0 : -1);
     info.Set("pinned", tabs()->IsTabPinned(index));
     info.Set("viewed", tab == web_contents() && viewed_);
@@ -155,6 +157,12 @@ class Surface : public base::SupportsUserData::Data,
            tab->GetVisibility() != content::Visibility::VISIBLE &&
            !tabs()->GetSplitForTab(tabs()->GetIndexOfWebContents(tab)) &&
            ProviderOrigin(tab->GetLastCommittedURL(), service);
+  }
+
+  void BeginReview() {
+    Observe(nullptr);
+    review_started = base::TimeTicks::Now();
+    widget->Hide();
   }
 
   void Release() {
@@ -189,6 +197,22 @@ class Surface : public base::SupportsUserData::Data,
   void Layout() {
     if (!widget || widget->IsClosed()) {
       return;
+    }
+    // Explicit View tab hands control to the user. Hide the crop while they
+    // sign in. Restore it only on the same captured document, for a bounded
+    // time, and never resume submission automatically.
+    if (snip && !review_started.is_null()) {
+      auto* page = Lookup(source);
+      if (!page || !IsWebPage(page) || Document(page) != original ||
+          base::TimeTicks::Now() - review_started > base::Minutes(5)) {
+        Close();
+        return;
+      }
+      if (Active() != page) {
+        return;
+      }
+      review_started = base::TimeTicks();
+      widget->Show();
     }
     if (!Active() || (snip && !SourceValid())) {
       Close();
@@ -246,6 +270,7 @@ class Surface : public base::SupportsUserData::Data,
   std::string service;
   base::Value job;
   bool snapshot_taken = false;
+  base::TimeTicks review_started;
 
  private:
   int last_ = 0;
@@ -338,6 +363,9 @@ base::Value AssistantOptions(PrefService* prefs) {
   options.Set("guide", prefs->GetBoolean("helium.assistant.guide"));
   options.Set("inline", prefs->GetBoolean("helium.assistant.inline"));
   options.Set("provider", prefs->GetString("helium.assistant.provider"));
+  options.Set("shotTimeout", prefs->GetString("helium.assistant.shotTimeout"));
+  options.Set("shotEnter", prefs->GetBoolean("helium.assistant.shotEnter"));
+  options.Set("showKeys", prefs->GetBoolean("helium.assistant.showKeys"));
   options.Set("imageTask", prefs->GetString("helium.assistant.imageTask"));
   options.Set("altA", prefs->GetString("helium.assistant.altA"));
   options.Set("altW", prefs->GetString("helium.assistant.altW"));
@@ -378,7 +406,13 @@ class Handler : public content::WebUIMessageHandler {
     const auto& data = args[2].GetDict();
     WebContents* contents = web_ui()->GetWebContents();
     auto* self = Surface::Get(contents);
-    const GURL& url = contents->GetLastCommittedURL();
+    // The new-tab navigation entry can expose chrome://newtab/ as its
+    // virtual URL. Only trust the committed, live WebUI main frame.
+    auto* frame = web_ui()->GetRenderFrameHost();
+    if (!frame || frame != contents->GetPrimaryMainFrame()) {
+      return Fail(id);
+    }
+    const GURL& url = frame->GetLastCommittedURL();
     if (!url.SchemeIs("chrome") || url.host() != kHost ||
         !Profile::FromBrowserContext(contents->GetBrowserContext())->IsRegularProfile()) {
       return Fail(id);
@@ -487,6 +521,9 @@ class Handler : public content::WebUIMessageHandler {
     }
     if (op == "activate" && tab &&
         (!self->snip || tab == self->web_contents())) {
+      if (self->snip) {
+        self->BeginReview();
+      }
       self->tabs()->ActivateTabAt(self->tabs()->GetIndexOfWebContents(tab));
       return reply(base::Value(true));
     }

@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -121,6 +121,32 @@
+@@ -121,6 +121,35 @@
  void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
 +  registry->RegisterStringPref("helium.assistant.enter", "perplexity");
 +  registry->RegisterStringPref("helium.assistant.shiftEnter", "google");
@@ -20,6 +20,9 @@
 +  registry->RegisterBooleanPref("helium.assistant.inline", true);
 +  registry->RegisterStringPref("helium.assistant.provider", "recent");
 +  registry->RegisterStringPref("helium.assistant.imageTask", "explain");
++  registry->RegisterStringPref("helium.assistant.shotTimeout", "90");
++  registry->RegisterBooleanPref("helium.assistant.shotEnter", true);
++  registry->RegisterBooleanPref("helium.assistant.showKeys", true);
 +  registry->RegisterStringPref("helium.assistant.altA", "ask");
 +  registry->RegisterStringPref("helium.assistant.altW", "rewrite");
 +  registry->RegisterStringPref("helium.assistant.altS", "capture");
@@ -35,7 +38,7 @@
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF;
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -717,6 +717,32 @@
+@@ -717,6 +717,35 @@
    (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumUiDensity] = settings_api::PrefType::kNumber;
@@ -57,6 +60,9 @@
 +  (*s_allowlist)["helium.assistant.inline"] = settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.assistant.provider"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.imageTask"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.shotTimeout"] = settings_api::PrefType::kString;
++  (*s_allowlist)["helium.assistant.shotEnter"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showKeys"] = settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.assistant.altA"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.altW"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.altS"] = settings_api::PrefType::kString;

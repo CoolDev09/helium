@@ -21,8 +21,13 @@ function applySettings(next) {
   ]) {
     const engine = searchEngine(modifiers, settings);
     const button = $(id);
-    button.lastChild.textContent = (id==='perplexity' ? '' : ' ') + engines[engine];
-    button.title = 'Search with '+engines[engine]+' ('+shortcut+')';
+    const keys = document.createElement('kbd');
+    keys.textContent = shortcut;
+    keys.hidden = next.showKeys === false;
+    const label = engines[engine]+(engine==='chatgpt' ? ' · draft' : '');
+    button.replaceChildren(keys, document.createTextNode(label));
+    button.title = engine === 'chatgpt' ? 'Open in ChatGPT ('+shortcut+'). Check the draft and press Send if needed.' :
+      'Search with '+engines[engine]+' ('+shortcut+')';
     button.onclick = () => navigate(engine);
   }
   const name = engines[searchEngine({},settings)];
@@ -54,7 +59,7 @@ for (const button of document.querySelectorAll('#side,[data-task]')) {
   button.onclick = guard(async () => {
     const text = query.value.trim();
     const ok = await request('home', {task: button.dataset.task || 'ask', text});
-    if (!ok) throw new Error('Open Ask ChatGPT from the toolbar or press Alt + Shift + A.');
+    if (!ok) throw new Error('The assistant could not open. Return to the active tab and try again.');
   });
 }
 

@@ -26,6 +26,11 @@
         pref-key="helium.assistant.ctrlEnter" menu-options="[[engines_]]">
     </settings-dropdown-menu>
   </div>
+  <settings-toggle-button id="assistant-showKeys" class="hr"
+      pref-key="helium.assistant.showKeys"
+      label="Show search shortcuts on new tabs"
+      sub-label="ChatGPT can open a draft. Check the composer and press Send if needed.">
+  </settings-toggle-button>
   <settings-toggle-button id="assistant-borderless" class="hr"
       pref-key="helium.assistant.borderless"
       label="Blend the address bar into the toolbar">
@@ -99,6 +104,20 @@
 </settings-section>
 
 <settings-section page-title="Screenshots and keyboard">
+  <div class="cr-row">
+    <div class="flex cr-padded-text">
+      <div>Screenshot response timeout</div>
+      <div class="secondary">Keep the crop and question available for a retry.</div>
+    </div>
+    <settings-dropdown-menu id="assistant-shotTimeout" label="Screenshot response timeout"
+        pref-key="helium.assistant.shotTimeout" menu-options="[[timeouts_]]">
+    </settings-dropdown-menu>
+  </div>
+  <settings-toggle-button id="assistant-shotEnter" class="hr"
+      pref-key="helium.assistant.shotEnter"
+      label="Press Enter to send a screenshot question"
+      sub-label="When off, Enter adds a line. Use the arrow to send.">
+  </settings-toggle-button>
   <div class="cr-row">
     <div class="flex cr-padded-text">
       <div>Screenshot service</div>
