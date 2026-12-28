@@ -2,8 +2,8 @@
 // Distributed under the terms of the GPL-3.0 license.
 'use strict';
 
-// One-time migration from Windows request 8, part03. Re-save both trees
-// normally in the new run. Later stages still require same-commit manifests.
+// One-time migration from Windows request 10, initial compilation.
+// Later stages still require same-commit manifests.
 const {execFileSync} = require('node:child_process');
 const {promises: fs} = require('node:fs');
 const {createRequire} = require('node:module');
@@ -12,16 +12,15 @@ const {restore} = require('./checkpoint.cjs');
 const pins = require('./recovery.json');
 const root = resolve(__dirname, '../../..');
 const git = (...args) => execFileSync('git', args, {cwd:root,encoding:'utf8'});
-const newPatch = 'patches/helium/settings/assistant-preferences.patch';
 const patches = [
-  'patches/helium/core/ask-chatgpt.patch',
-  'patches/helium/core/search/enter-search-shortcuts.patch',
-  'patches/helium/ui/location-bar.patch'
+  'patches/helium/settings/assistant-preferences.patch',
+  'patches/helium/core/search/enter-search-shortcuts.patch'
 ];
 const copied = [
-  ...['actions','core','home','native','panel','providers','snip'].map(
+  ...['actions','bridge','home','native','panel','providers','snip'].map(
     name => 'chromium/chrome/browser/resources/helium_assistant/' + name + '.js'),
-  'chromium/chrome/browser/resources/helium_assistant/snip.html',
+  ...['home','panel','snip'].map(
+    name => 'chromium/chrome/browser/resources/helium_assistant/' + name + '.html'),
   'chromium/chrome/browser/resources/helium_assistant/ui.css',
   ...['html','ts'].map(ext =>
     'chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.' + ext),
@@ -33,10 +32,10 @@ const old = path => git('show',pins.commit + ':' + path);
 function eligible() {
   const names = git('diff','--no-renames','--name-only','-z',pins.commit,'HEAD')
     .split('\0').filter(Boolean);
-  const expected = new Set([...copied, ...patches, newPatch, 'patches/series']);
+  const expected = new Set([...copied, ...patches]);
   for (const name of names) {
     if (name.startsWith('.github/') || name.startsWith('devutils/tests/') ||
-        name === 'windows-build.txt') continue;
+        name === 'README.md' || name === 'windows-build.txt') continue;
     if (!expected.delete(name)) return false;
   }
   return !expected.size;
@@ -65,22 +64,14 @@ function hunks(patch) {
 }
 
 async function repair(src) {
-  const added = newPatch.slice('patches/'.length);
-  if (await read('patches/series') !== old('patches/series').replace(
-    'helium/core/ask-chatgpt.patch',added+'\nhelium/core/ask-chatgpt.patch')) throw Error('Series mismatch');
-  for (const path of [...patches,newPatch]) {
+  for (const path of patches) {
     const next = hunks(await read(path));
-    const previous = path === newPatch ? next : hunks(old(path));
+    const previous = hunks(old(path));
     if (!next.length || next.length !== previous.length) throw Error('Hunk mismatch: '+path);
     for (const [i,h] of next.entries()) {
       const a = previous[i];
-      // The crash fix needs five extra context lines before the old hook.
-      const dispatcher = '}\n\nvoid RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {\n' +
-        '  RenderViewContextMenuBase::ExecuteCommand(id, event_flags);\n  if (command_executed_) {\n';
-      const prefix = h.name.endsWith('/render_view_context_menu.cc') &&
-        h.before === dispatcher + a.before ? dispatcher : '';
-      if (h.name !== a.name || h.before !== prefix + a.before) throw Error('Preimage mismatch: '+path);
-      const from = path === newPatch ? h.before : prefix + a.after;
+      if (h.name !== a.name || h.before !== a.before) throw Error('Preimage mismatch: '+path);
+      const from = a.after;
       if (from === h.after) continue;
       const filename = join(src,h.name);
       const text = await fs.readFile(filename,'utf8');
@@ -140,7 +131,7 @@ async function main() {
     return;
   }
   await fs.appendFile(env.GITHUB_OUTPUT, 'restored=true\n');
-  console.log('Verified source and part03 output from run %d. Rebuilding repaired files.', pins.run);
+  console.log('Verified source and initial output from run %d. Rebuilding repaired files.', pins.run);
 }
 
 module.exports = {eligible, repair, recover, hunks};

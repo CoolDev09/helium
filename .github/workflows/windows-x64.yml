@@ -132,6 +132,7 @@ jobs:
       root: ${{ steps.paths.outputs.root }}
       source: ${{ steps.source.outputs.manifest }}
       seed: ${{ steps.seed.outputs.manifest }}
+      resume: ${{ steps.compile.outputs.resume }}
     steps:
       - &volumes
         name: Select the build disk and preserve its path across runners
@@ -193,11 +194,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot enable NTFS compression for build files.' }
           Get-PSDrive -PSProvider FileSystem
 
-      # Reuse verified request 8 sources only for the settings build.
+      # Reuse the verified request 10 tree for the sidebar build.
       # A later push or an expired checkpoint uses the usual clean build.
-      - name: Recover verified request 8 stage three for the settings build
+      - name: Restore verified Build 10 for the Windows sidebar build
         id: recovery
-        if: github.event.before == 'ad6b829607a709db662880cc634e25807b72f407'
+        if: github.event.before == '701872a370ad2d29519b0d7f9ec44b5059dfab28'
         shell: pwsh
         env:
           RECOVERY_TOKEN: ${{ github.token }}
@@ -205,16 +206,18 @@ jobs:
           node --version
           node ./win/helium-chromium/.github/actions/windows-checkpoint/recover.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Checkpoint recovery could not finish safely.' }
-      # Start with a short compiler pass before another costly transfer.
-      - name: Compile native menu and assistant changes on the restored tree
+      # Package in place when the incremental compile fits on this runner.
+      - name: Compile sidebar and settings on the restored tree
+        id: compile
         if: steps.recovery.outputs.restored == 'true'
         shell: pwsh
         run: |
           Set-Location -LiteralPath $env:HE_ROOT
           $PSNativeCommandUseErrorActionPreference = $false
-          python -B .\helium-chromium\.github\actions\windows-checkpoint\compile_stage.py 420
+          python -B .\helium-chromium\.github\actions\windows-checkpoint\compile_stage.py 6000
           $result = $LASTEXITCODE
           if ($result -notin @(0,42)) { throw "Native compilation failed ($result)." }
+          "resume=$(if ($result -eq 42) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
           exit 0
       - name: Prepare Chromium and generate the build graph once
         if: steps.recovery.outputs.restored != 'true'
@@ -248,14 +251,94 @@ jobs:
             if ($file.Length -eq 0) { throw "Empty onboarding file $path" }
             Write-Host "Verified $path ($($file.Length) bytes)"
           }
+      - &package
+        name: Build unsigned portable ZIP and Windows installer
+        if: steps.compile.outputs.resume == 'false'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          python package.py
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
+          $zip = Get-Item -Path 'build\helium_*_x64-windows.zip' -ErrorAction Stop
+          $installer = Get-Item -Path 'build\helium_*_x64-installer.exe' -ErrorAction Stop
+          7z t $zip.FullName -bso0
+          if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP failed verification.' }
+          $dest = Join-Path $env:GITHUB_WORKSPACE 'unsigned'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          foreach ($file in @($zip, $installer)) {
+            Copy-Item -LiteralPath $file.FullName -Destination $dest
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            "$hash  $($file.Name)" >> "$dest\SHA256SUMS.txt"
+          }
+          "Source commit $env:GITHUB_SHA. Unofficial unsigned x64 build." > "$dest\BUILD.txt"
+          Get-Content -LiteralPath "$dest\SHA256SUMS.txt"
+          foreach ($name in 'chrome.dll','resources.pak') {
+            $hash = (Get-FileHash -LiteralPath "build\src\out\Default\$name").Hash
+            Write-Host "Browser file $name $hash"
+            "$hash  $name" >> "$dest\BUILD.txt"
+          }
+      - &publish_files
+        name: Upload browser for download
+        if: steps.compile.outputs.resume == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Helium-Windows-x64-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+      - &browser_checks
+        name: Exercise signed-in chat UI, Settings and screenshot handoff in the new browser
+        if: steps.compile.outputs.resume == 'false'
+        shell: pwsh
+        run: |
+          $env:HE_BIN = Join-Path $env:HE_ROOT 'build\src\out\Default\chrome.exe'
+          $env:HE_TEST_SETTINGS = 'true'
+          $env:HE_TEST_SIDEBAR = 'true'
+          node ./win/helium-chromium/devutils/tests/windows_screenshot.mjs
+          if ($LASTEXITCODE) { throw 'Native integration checks failed.' }
+          foreach ($action in 'ask','summary') {
+            $env:HE_MENU = $action
+            node ./win/helium-chromium/devutils/tests/windows_screenshot.mjs
+            if ($LASTEXITCODE) { throw "Native menu check failed for $action." }
+          }
+      - &smoke
+        name: Smoke test the compiled new tab page with extensions disabled
+        if: steps.compile.outputs.resume == 'false'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:HE_ROOT
+          @'
+          from pathlib import Path
+          import subprocess, tempfile
+          out = Path('build/src/out/Default').resolve()
+          exe = next(p for p in (out/'chrome.exe',out/'helium.exe') if p.exists())
+          with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+              proc = subprocess.run([str(exe),'--headless','--disable-extensions',
+                  '--no-first-run','--no-default-browser-check','--disable-background-networking',
+                  '--allow-chrome-scheme-url','--user-data-dir='+profile,
+                  '--virtual-time-budget=3000','--dump-dom','chrome://newtab/'],
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+              html = proc.stdout.decode('utf-8',errors='replace')
+              if proc.returncode or 'id="query"' not in html or 'id="side"' not in html or html.count('<path') < 26:
+                  print(proc.stderr.decode('utf-8',errors='replace')[-1000:])
+                  raise SystemExit('Native new tab markup or JavaScript missing in a fresh profile')
+              print('PASS native new tab resources and JavaScript with extensions disabled')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Native WebUI smoke test failed.' }
+
       - name: Store the immutable source tree once
         id: source
+        if: steps.compile.outputs.resume != 'false'
         uses: ./win/helium-chromium/.github/actions/windows-checkpoint
         with:
           mode: save
           kind: source
       - name: Store initial Ninja graph
         id: seed
+        if: steps.compile.outputs.resume != 'false'
         uses: ./win/helium-chromium/.github/actions/windows-checkpoint
         with:
           mode: save
@@ -265,7 +348,7 @@ jobs:
   # limit compilation to two hours, leaving time for transfer and packaging.
   part01:
     needs: prepare
-    if: *public
+    if: needs.prepare.outputs.resume != 'false' && github.event.repository.visibility == 'public'
     runs-on: windows-2025
     timeout-minutes: 355
     outputs: &outputs
@@ -332,67 +415,10 @@ jobs:
           mode: save
           kind: output
 
-      - name: Build unsigned portable ZIP and Windows installer
-        if: steps.compile.outputs.resume == 'false'
-        shell: pwsh
-        run: |
-          Set-Location -LiteralPath $env:HE_ROOT
-          python package.py
-          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
-          $zip = Get-Item -Path 'build\helium_*_x64-windows.zip' -ErrorAction Stop
-          $installer = Get-Item -Path 'build\helium_*_x64-installer.exe' -ErrorAction Stop
-          7z t $zip.FullName -bso0
-          if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP failed verification.' }
-          $dest = Join-Path $env:GITHUB_WORKSPACE 'unsigned'
-          New-Item -ItemType Directory -Path $dest | Out-Null
-          foreach ($file in @($zip, $installer)) {
-            Copy-Item -LiteralPath $file.FullName -Destination $dest
-            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-            "$hash  $($file.Name)" >> "$dest\SHA256SUMS.txt"
-          }
-          "Source commit $env:GITHUB_SHA. Unofficial unsigned x64 build." > "$dest\BUILD.txt"
-      - name: Exercise Settings and screenshot handoff in the new browser
-        if: steps.compile.outputs.resume == 'false'
-        shell: pwsh
-        run: |
-          $env:HE_BIN = Join-Path $env:HE_ROOT 'build\src\out\Default\chrome.exe'
-          $env:HE_TEST_SETTINGS = 'true'
-          node ./win/helium-chromium/devutils/tests/windows_screenshot.mjs
-          if ($LASTEXITCODE) { throw 'Native integration checks failed.' }
-      - name: Upload browser for download
-        if: steps.compile.outputs.resume == 'false'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Helium-Windows-x64-unsigned
-          path: unsigned/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-          overwrite: true
-
-      - name: Smoke test the compiled new tab page with extensions disabled
-        if: steps.compile.outputs.resume == 'false'
-        shell: pwsh
-        run: |
-          Set-Location -LiteralPath $env:HE_ROOT
-          @'
-          from pathlib import Path
-          import subprocess, tempfile
-          out = Path('build/src/out/Default').resolve()
-          exe = next(p for p in (out/'chrome.exe',out/'helium.exe') if p.exists())
-          with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-              proc = subprocess.run([str(exe),'--headless','--disable-extensions',
-                  '--no-first-run','--no-default-browser-check','--disable-background-networking',
-                  '--allow-chrome-scheme-url','--user-data-dir='+profile,
-                  '--virtual-time-budget=3000','--dump-dom','chrome://newtab/'],
-                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
-              html = proc.stdout.decode('utf-8',errors='replace')
-              if proc.returncode or 'id="query"' not in html or 'id="side"' not in html or html.count('<path') < 26:
-                  print(proc.stderr.decode('utf-8',errors='replace')[-1000:])
-                  raise SystemExit('Native new tab markup or JavaScript missing in a fresh profile')
-              print('PASS native new tab resources and JavaScript with extensions disabled')
-          '@ | python -
-          if ($LASTEXITCODE -ne 0) { throw 'Native WebUI smoke test failed.' }
+      - *package
+      - *publish_files
+      - *browser_checks
+      - *smoke
 
   part02:
     needs: [prepare, part01]
