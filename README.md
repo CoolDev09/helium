@@ -21,7 +21,9 @@ The address bar and new tabs share these defaults.
 | Shift+Enter | Google |
 | Ctrl+Enter | ChatGPT with a web search hint. Check for a draft before pressing Send. |
 
-Ctrl+Enter replaces the desktop address bar's automatic `www.example.com`
+Each of these address bar shortcuts can be disabled separately in
+**Settings → Appearance and behavior → Search shortcuts**. New tabs keep
+their chosen destinations. By default Ctrl+Enter replaces the address bar's automatic `www.example.com`
 completion. The search sends only your query to ChatGPT with its web search
 hint. It uses the ChatGPT session in the current browser profile. The query
 can appear in browser history.
@@ -55,30 +57,49 @@ in a regular profile. The following groups control the native features.
 
 | Settings group | What you can change |
 | --- | --- |
-| Search shortcuts | Set Enter, Shift+Enter and Ctrl+Enter independently, hide shortcut labels, or change the address bar border. |
+| Search shortcuts | Set each search destination, restore individual address bar shortcuts, hide labels or change the address bar border. |
 | Search selected text | Pick the providers and where the results open. Turn off all three to hide **Search selection with**. |
-| Assistant | Control the toolbar and right-click menu, split view, page previews, web drafts, connected apps, guided actions and optional API replies. Open a new window after changing the toolbar button. |
+| Assistant | Choose sidebar or tab, width, left or right edge and split view. Control the toolbar, context menu, page previews, web drafts, apps, guided actions and API mode. Open a new window after changing the toolbar button. |
 | Screenshots and keyboard | Choose the service, empty-question prompt, Enter behavior and timeout. Reassign or disable Alt+Shift+A, W and S independently. |
-| New tabs and appearance | Choose the theme, background and visibility of tools, shortcuts and the Assistant button. |
+| New tabs and appearance | Choose the theme, background and visibility of each tool, saved shortcuts and the Assistant button. |
+
+### ChatGPT in the sidebar
+
+1. Press **Alt+Shift+A** or click the Assistant button.
+2. Choose **Sign in** or open the panel settings and choose **Sign in with ChatGPT**.
+   Finish signing in on chatgpt.com in the new window, then return to Helium.
+   Skip this step if you already use ChatGPT in this profile.
+3. Choose **Open ChatGPT in sidebar** to chat directly. For a question about
+   the current page, check the excerpt, type your question and choose **Open draft**.
+4. Review the draft, then press **Send** in ChatGPT. Read the reply and ask
+   follow-up questions in the same sidebar. Use **Tools** to return to the page
+   controls and **Open chat** to go back to the conversation.
+
+The sidebar displays the ChatGPT website in a separate native web view. It
+uses the same browser profile as your regular tabs. The assistant never
+asks for a password, copies sign-in cookies or needs an API key for this mode.
+The sign-in button always stays available. If you signed in after opening chat,
+use **Reload** to reopen ChatGPT. Save any unsent text in the website first.
+
+In the panel settings, **Open replies in** switches between sidebar chat,
+a ChatGPT tab and an optional API mode. **All assistant settings** opens
+the full browser settings. New tabs have the same shortcut under **Customize**.
+Select **Compact**, **Standard** or **Wide** and the preferred side there.
+The actual width also depends on available window space.
 
 ### Default actions
 
 | Action | How to use it |
 | --- | --- |
 | Open ChatGPT | Click the speech bubble in the toolbar or press **Alt+Shift+A**. |
-| Use connected apps | Choose **Apps** in the composer and select Gmail, Google Drive or Google Calendar. **Manage** opens the corresponding ChatGPT connection page. |
+| Use connected apps | Choose an app in ChatGPT’s + menu. In Helium, **Apps** adds a request for Gmail, Google Drive or Google Calendar by name. **Manage** opens the corresponding ChatGPT connection page. |
 | Ask about a screenshot | On a regular web page press **Alt+Shift+S** and drag. Type a question in the floating card, choose Google, ChatGPT or Perplexity and press Enter. **Cancel** keeps the crop. Escape closes the card. |
 | Analyze a saved image | Paste or drop it into the sidebar composer, or use the picture button. |
 | Ask about text | Select a passage and right-click it. Choose **Assistant** and then Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
 | Summarize a page | Right-click without selecting text and choose **Assistant → Summarize this page**. Review or edit the excerpt before sending. |
 | Start a draft | On a new tab, type a topic and choose Write, Study or Research. |
-| Rewrite in place | Highlight text in a text field or editor. Press **Alt+Shift+W**. After ChatGPT replies, highlight the revision, choose **Review edit** and **Use highlighted ChatGPT reply**, then **Replace selection**. You can also paste the revision. |
-| Guide a page | Open the assistant and choose **Guide this page**. Review the list and type a goal. Send in ChatGPT, wait for the response and click **Review steps**. |
-
-**Sign in** opens ChatGPT in a normal window in this profile. Finish signing
-in there and come back to the original page. If you are signed in already,
-you can just use **Open draft**. Your account and available models stay on
-ChatGPT. The button is a shortcut, not an indicator of account status.
+| Rewrite in place | Highlight text in a text field or editor. Press **Alt+Shift+W**. After ChatGPT replies, highlight the revision, choose **Tools → Review edit** and **Use highlighted ChatGPT reply**, then **Replace selection**. You can also paste the revision. |
+| Guide a page | Open the assistant and choose **Guide this page**. Review the list and type a goal. Send in ChatGPT, wait for the response and click **Tools → Review steps**. |
 
 **Connected apps** use the signed-in ChatGPT web conversation. Choose
 **Apps → Open ChatGPT** to use the full chat, including its + menu and
@@ -94,21 +115,26 @@ Opening the assistant from the toolbar prepares a local preview of the
 selected text or readable page. Expand the attachment to review or edit it,
 remove it with **×**, or turn off automatic page text in settings.
 **Open draft** transfers your
-question and attachment to the website for review. ChatGPT can receive a
+question and attachment to the visible website composer for review. ChatGPT can receive a
 draft or upload an image before you press Send. Check the image and text in
 ChatGPT before sending. Follow-ups use the linked chat while the panel is
 open. Split view falls back to a regular tab when unsupported. The compose
-button resets the link without deleting your ChatGPT conversation.
+button starts a new chat without deleting the conversation on ChatGPT.
+If the source page reloads or changes, the assistant drops its old attachment
+and edit targets. Your unsent question in Tools stays in the panel. Use
+**Stop** to cancel a pending transfer. Check for anything already inserted
+or uploaded before trying again.
 
 If the web composer changes, copy the draft and
 paste it in ChatGPT. For images, paste the image and the question separately.
-Turning off **Fill drafts on chatgpt.com** in settings uses a URL for short
-questions and the clipboard for longer prompts and attachments.
+Turning off **Fill drafts on chatgpt.com** switches the sidebar to manual
+paste. In tab mode short questions can appear in the URL. Longer prompts
+and attachments use the clipboard.
 
 **Guided control** replaces the page excerpt with a list of supported controls
 and their labels. Review these for sensitive details before sharing. Field
 values and full link destinations stay local. **Review steps** checks the
-latest reply in the linked tab for a code block with the current page code.
+latest reply in the linked conversation for a code block with the current page code.
 If needed, highlight ChatGPT's JSON or paste it in. Review the site, proposed action and
 exact text or destination, then click **Run step** once per approved action.
 Cancel at any time. The plan can find text, scroll, open an existing link in
@@ -117,7 +143,7 @@ account actions require manual interaction. Sites can react to input immediately
 Use trusted pages only. Each list expires after ten minutes. Navigation,
 changed targets and unsupported actions require a fresh guide.
 
-**Inline answers** are optional. In the panel settings, choose **This panel**
+**API answers** are optional. In the panel settings, choose **This panel · OpenAI API**
 and provide an OpenAI API key. API usage is billed separately. The key stays
 in panel memory. **Forget key** clears it. The panel sends your question, any attachment and up to four
 prior exchanges to the Responses API with `store: false`. Clear the
@@ -135,18 +161,25 @@ or sign-in prompts can interrupt this. **View tab** stops automatic delivery.
 After signing in, return to the original page within five minutes to recover
 the card. Reloading the page discards the crop. Check for an existing
 submission before choosing **Retry**. A filled draft alone does not confirm
-the service received the question.
+the service received the question. **Copy crop** and **Copy question** let you
+continue manually after a failure. If a Lens form cannot retain the image
+session, use **View tab** to refine your visual search there.
 Closing the card closes its untouched background tab. Stopping a request
 cannot retract an upload or delete a conversation already on the service.
 The **Last used** setting remembers the service choice locally.
-Private windows are excluded. Close the assistant with Escape or the × button.
+Private windows are excluded. Use **×** in the Helium toolbar above the chat to close the panel.
 
-### Identify Windows build 10
+### Identify Windows Build 11
 
-Builds 8 and 10 both display version `0.23.4.1` and share the same
-`chrome.exe`. Build 10's `BUILD.txt` identifies source commit
-`d368134bf58a346c15062be771375c3ea91a69aa`. Check both the native code
-and the bundled interface if you are unsure which build is installed.
+The [Windows x64 Build 11 package](https://github.com/CoolDev09/helium/actions/runs/52399479854/artifacts/18098696115)
+includes the unsigned installer, portable ZIP, checksums and `BUILD.txt`.
+GitHub keeps this download until January 4, 2027. Sign in to GitHub if prompted.
+The source commit is `ace094ef3754c93dfe0d4bc7897fece1b3864b6a`.
+
+Builds 8, 10 and 11 display the same version, `0.23.4.1`.
+In Build 11 the Assistant settings include **Show ChatGPT conversations in
+the sidebar**. To verify the exact version, compare both the native code
+and the bundled interface.
 For a per-user installation, run this read-only PowerShell check with
 Helium closed. For a portable copy set `$folder` to the directory containing
 `chrome.dll` instead.
@@ -155,7 +188,10 @@ Helium closed. For a portable copy set `$folder` to the directory containing
 $folder = "$env:LOCALAPPDATA\imput\Helium\Application\0.23.4.1"
 $dll = (Get-FileHash -LiteralPath "$folder\chrome.dll" -ErrorAction Stop).Hash
 $pak = (Get-FileHash -LiteralPath "$folder\resources.pak" -ErrorAction Stop).Hash
-if ($dll -eq 'F6DC0088656A49D23192B352C48A2564FD7D246B0CD52C00E353D9D847B6A6E8' -and
+if ($dll -eq 'FF586FBAF654B5E4E357281D5BC1C2DC1E251B2DD7AAF6CEE633BF239932BD78' -and
+    $pak -eq 'AC5B00B987B9BFADDDDE91CD2E18A19D3E35714FB1B24955F73E8E03AE6D8DAD') {
+    'Build 11 matches both files.'
+} elseif ($dll -eq 'F6DC0088656A49D23192B352C48A2564FD7D246B0CD52C00E353D9D847B6A6E8' -and
     $pak -eq 'DDBAECCFFC259FAE34690EE3C8F5D389D21B08F943E81D2C9AC6A94BC43D368A') {
     'Build 10 matches both files.'
 } elseif ($dll -eq '0593A66927B71BA62AB5E6E6B77E28D127A14BDCDECFBC6C87C04DD37222ECDA') {
@@ -190,7 +226,7 @@ if ($LASTEXITCODE -eq 0) { python package.py }
 ```
 
 The packages appear under `build`. To check the shortcuts in the new browser,
-type `C++ & café` and try each key combination. Both should keep the full query
+type `C++ & café` and try each key combination. All three should keep the full query
 in one tab. Entering `https://example.org/` should still open the website.
 The Chromium unit test filter is `OmniboxEditModelPopupTest.SearchShortcut*`.
 

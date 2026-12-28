@@ -62,6 +62,11 @@ async function handle(e){
      else if(issue==='400')body='<title>Error 400 (Bad Request)</title><main>Malformed or illegal request</main>';
      else if(issue==='loading')body='<main>Waiting</main>';
      else if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p><details><summary>More colors</summary>Indigo</details></main>';
+     else if(sidebar && u.hostname==='chatgpt.com' && u.pathname==='/auth/login') {
+       // A fixture-only value lets us verify profile sharing with the web
+       // view. No credentials, actual provider requests or cookies.
+       body='<!doctype html><main>Mock account</main><script>localStorage.setItem("test-account","fixture")</script>';
+     }
      else if(['chatgpt.com','www.perplexity.ai'].includes(u.hostname)){
        const chat=u.hostname==='chatgpt.com';
        const editor=chat ?
@@ -191,7 +196,9 @@ async function run() {
    })(document)`;
    await waitFor(s,deep+`?.querySelector('#assistant-enter')?.getSelectedValue?.()==='perplexity'`,180);
    assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),sidebar ? 39 : 29);
-   for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google'],['selectionTarget','background'],['shotTimeout','180']]){
+   const changes = [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google'],['selectionTarget','background'],['shotTimeout','180']];
+   if (sidebar) changes.push(['sideWidth','360']);
+   for(const [id,value] of changes){
      await read(s,`(()=>{const choice=${deep}.querySelector('#assistant-${id}').shadowRoot.querySelector('select');
        choice.value='${value}';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
      await waitFor(s,deep+`.querySelector('#assistant-${id}').pref?.value==='${value}'`);
@@ -215,10 +222,12 @@ async function run() {
      await waitFor(assistant,`document.querySelector('#question')?.value.startsWith('${expected}')`);
    }
    if (sidebar) {
+     assert.equal(await read(assistant,`innerWidth`),360);
      await read(assistant,`document.getElementById('settings').click()`);
      await waitFor(assistant,`document.getElementById('reply').value==='sidebar' && document.getElementById('account').innerText==='Sign in with ChatGPT'`);
      await read(assistant,`document.getElementById('account').click()`);
      const login = await tab(t=>t.url==='https://chatgpt.com/auth/login');
+     await waitFor(login,`localStorage.getItem('test-account')==='fixture'`);
      const auth = await c('Target.getTargetInfo',{},login);
      await c('Target.closeTarget',{targetId:auth.targetInfo.targetId});
      await delay(550);
@@ -227,7 +236,10 @@ async function run() {
      await waitFor(assistant,`!document.getElementById('chatBar').hidden && document.getElementById('stopDraft').hidden`,300);
      console.log('Sidebar state',await read(assistant,`document.getElementById('chatStatus').textContent`));
      await waitFor(chat,`document.querySelector('textarea')?.value==='rainbow' && !document.hidden`);
-     assert.ok(await read(chat,`innerWidth>=300 && innerWidth<=520 && !document.querySelector('article')`));
+     assert.equal(await read(chat,`localStorage.getItem('test-account')`),'fixture');
+     assert.ok(await read(chat,`typeof window.chrome?.send==='undefined'`));
+     console.log('PASS shared first-party profile and isolated browser controls');
+     assert.ok(await read(chat,`innerWidth>=300 && innerWidth<=360 && !document.querySelector('article')`));
      await read(chat,`document.querySelector('[type=submit]').click()`);
      await waitFor(chat,`document.querySelector('article')?.innerText==='Sidebar reply rainbow 1'`);
      await read(assistant,`document.getElementById('tools').click()`);

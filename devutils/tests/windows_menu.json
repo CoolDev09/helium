@@ -6,5 +6,9 @@
   "10": {
     "artifact": 18040880755,
     "sha256": "a9be8b5b2fe49213bd3cca2fbe41920d4ed6ed6258eb5bade0cfdd1e1eeaf84b"
+  },
+  "11": {
+    "artifact": 18098696115,
+    "sha256": "7c12ae7938aa0c0fe8ecbf389dc41fc9a5c7778a61ceb66e666a7e60b9d7b7e5"
   }
 }

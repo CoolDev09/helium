@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [8, 10]
+        build: [8, 10, 11]
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -56,9 +56,10 @@ jobs:
           }
           if ($pin.artifact -eq 18014075693) { 'HE_BASELINE=true' >> $env:GITHUB_ENV }
       - name: Test the packaged settings, new tab and screenshot card
-        if: matrix.build == 10
+        if: matrix.build >= 10
         env:
           HE_TEST_SETTINGS: 'true'
+          HE_TEST_SIDEBAR: ${{ matrix.build >= 11 && 'true' || 'false' }}
         run: node devutils/tests/windows_screenshot.mjs
       - name: Open Assistant from the actual Windows context menu
         shell: pwsh
@@ -71,12 +72,13 @@ jobs:
           }
           if ($failures.Count) { throw "Menu checks failed for $failures" }
       - name: Fetch the previous installer for the same-version upgrade check
-        if: matrix.build == 10
+        if: matrix.build >= 10
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $pin = (Get-Content -Raw devutils/tests/windows_menu.json | ConvertFrom-Json).'8'
+          $previous = if (${{ matrix.build }} -eq 10) { '8' } else { '10' }
+          $pin = (Get-Content -Raw devutils/tests/windows_menu.json | ConvertFrom-Json).$previous
           $archive = "$env:RUNNER_TEMP/old.zip"
           gh api "repos/CoolDev09/helium/actions/artifacts/$($pin.artifact)/zip" > $archive
           if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -ne $pin.sha256) {
@@ -84,7 +86,7 @@ jobs:
           }
           Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/old"
       - name: Verify an in-place upgrade on the disposable Windows runner
-        if: matrix.build == 10
+        if: matrix.build >= 10
         shell: pwsh
         run: |
           $app = "$env:LOCALAPPDATA/imput/Helium/Application"
@@ -99,7 +101,10 @@ jobs:
             $dll = (Get-FileHash "$version/chrome.dll" -ErrorAction Stop).Hash
             $pak = (Get-FileHash "$version/resources.pak" -ErrorAction Stop).Hash
             Write-Host "Installed $folder browser $dll resources $pak"
-            if ($folder -eq 'old') {
+            if ($folder -eq 'old' -and ${{ matrix.build }} -ge 11) {
+              if ($dll -ne 'F6DC0088656A49D23192B352C48A2564FD7D246B0CD52C00E353D9D847B6A6E8' -or
+                  $pak -ne 'DDBAECCFFC259FAE34690EE3C8F5D389D21B08F943E81D2C9AC6A94BC43D368A') { throw 'Expected build 10.' }
+            } elseif ($folder -eq 'old') {
               if ($dll -ne '0593A66927B71BA62AB5E6E6B77E28D127A14BDCDECFBC6C87C04DD37222ECDA' -or
                   $pak -ne '22116558103AD45ABD80C8F04FF7DB05080396BEB654150380BFBFDDE7EEFA3E') { throw 'Expected build 8.' }
             } else {
@@ -108,4 +113,4 @@ jobs:
                   $pak -ne (Get-FileHash "$portable/resources.pak").Hash) { throw 'Upgrade did not replace both files.' }
             }
           }
-          Write-Host 'PASS installed Build 8 and upgraded it to Build 10 at the same version.'
+          Write-Host 'PASS same-version upgrade to Build ${{ matrix.build }} replaced both native code and resources.'
