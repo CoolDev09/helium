@@ -13,12 +13,13 @@
 ## Address bar search shortcuts
 
 This fork opens ordinary desktop address bar searches in the current tab.
+The address bar and new tabs share these defaults.
 
 | Key | Destination |
 | --- | --- |
 | Enter | Perplexity |
 | Shift+Enter | Google |
-| Ctrl+Enter | ChatGPT Search |
+| Ctrl+Enter | ChatGPT with a web search hint. Check for a draft before pressing Send. |
 
 Ctrl+Enter replaces the desktop address bar's automatic `www.example.com`
 completion. The search sends only your query to ChatGPT with its web search
@@ -45,19 +46,31 @@ capture commands. No separate installation or developer mode is required.
 If you previously installed the optional unpacked assistant, remove that
 copy to avoid duplicate shortcuts or a new tab override.
 
-The new tab page uses Enter for Perplexity, Shift+Enter for Google, and
-Ctrl+Enter for ChatGPT Search. Use the browser address bar for bookmarks,
+Use the browser address bar for bookmarks,
 site search keywords, internal pages and bangs. Choose **Customize** to switch
 between dark, light and system colors, change backgrounds or hide shortcuts.
+
+Open **Settings → Appearance and behavior** (`chrome://settings/appearance`)
+in a regular profile. The following groups control the native features.
+
+| Settings group | What you can change |
+| --- | --- |
+| Search shortcuts | Set Enter, Shift+Enter and Ctrl+Enter independently, hide shortcut labels, or change the address bar border. |
+| Search selected text | Pick the providers and where the results open. Turn off all three to hide **Search selection with**. |
+| Assistant | Control the toolbar and right-click menu, split view, page previews, web drafts, connected apps, guided actions and optional API replies. Open a new window after changing the toolbar button. |
+| Screenshots and keyboard | Choose the service, empty-question prompt, Enter behavior and timeout. Reassign or disable Alt+Shift+A, W and S independently. |
+| New tabs and appearance | Choose the theme, background and visibility of tools, shortcuts and the Assistant button. |
+
+### Default actions
 
 | Action | How to use it |
 | --- | --- |
 | Open ChatGPT | Click the speech bubble in the toolbar or press **Alt+Shift+A**. |
 | Use connected apps | Choose **Apps** in the composer and select Gmail, Google Drive or Google Calendar. **Manage** opens the corresponding ChatGPT connection page. |
-| Ask about a screenshot | On a regular web page press **Alt+Shift+S** and drag. Type a question in the floating card, choose Google, ChatGPT or Perplexity and press Enter. Escape cancels. |
+| Ask about a screenshot | On a regular web page press **Alt+Shift+S** and drag. Type a question in the floating card, choose Google, ChatGPT or Perplexity and press Enter. **Cancel** keeps the crop. Escape closes the card. |
 | Analyze a saved image | Paste or drop it into the sidebar composer, or use the picture button. |
 | Ask about text | Select a passage and right-click it. Choose **Assistant** and then Explain, Translate, Rewrite, Quiz me, Check claims or Ask about selection. |
-| Summarize a page | Open the panel from the toolbar and choose Summarize. Review or edit the excerpt before sending. |
+| Summarize a page | Right-click without selecting text and choose **Assistant → Summarize this page**. Review or edit the excerpt before sending. |
 | Start a draft | On a new tab, type a topic and choose Write, Study or Research. |
 | Rewrite in place | Highlight text in a text field or editor. Press **Alt+Shift+W**. After ChatGPT replies, highlight the revision, choose **Review edit** and **Use highlighted ChatGPT reply**, then **Replace selection**. You can also paste the revision. |
 | Guide a page | Open the assistant and choose **Guide this page**. Review the list and type a goal. Send in ChatGPT, wait for the response and click **Review steps**. |
@@ -118,11 +131,39 @@ thumbnail to check the crop. **Ask** shares only the crop and your question
 with the selected service. Helium uses the ordinary web interface in a new background tab in this profile.
 No API key is needed. Google Lens returns search snippets or matching result
 titles. ChatGPT and Perplexity return answer text. Account limits, site changes
-or sign-in prompts can interrupt this. **View tab** opens the source if needed.
+or sign-in prompts can interrupt this. **View tab** stops automatic delivery.
+After signing in, return to the original page within five minutes to recover
+the card. Reloading the page discards the crop. Check for an existing
+submission before choosing **Retry**. A filled draft alone does not confirm
+the service received the question.
 Closing the card closes its untouched background tab. Stopping a request
 cannot retract an upload or delete a conversation already on the service.
-The last service choice is remembered locally.
+The **Last used** setting remembers the service choice locally.
 Private windows are excluded. Close the assistant with Escape or the × button.
+
+### Identify Windows build 10
+
+Builds 8 and 10 both display version `0.23.4.1` and share the same
+`chrome.exe`. Build 10's `BUILD.txt` identifies source commit
+`d368134bf58a346c15062be771375c3ea91a69aa`. Check both the native code
+and the bundled interface if you are unsure which build is installed.
+For a per-user installation, run this read-only PowerShell check with
+Helium closed. For a portable copy set `$folder` to the directory containing
+`chrome.dll` instead.
+
+```powershell
+$folder = "$env:LOCALAPPDATA\imput\Helium\Application\0.23.4.1"
+$dll = (Get-FileHash -LiteralPath "$folder\chrome.dll" -ErrorAction Stop).Hash
+$pak = (Get-FileHash -LiteralPath "$folder\resources.pak" -ErrorAction Stop).Hash
+if ($dll -eq 'F6DC0088656A49D23192B352C48A2564FD7D246B0CD52C00E353D9D847B6A6E8' -and
+    $pak -eq 'DDBAECCFFC259FAE34690EE3C8F5D389D21B08F943E81D2C9AC6A94BC43D368A') {
+    'Build 10 matches both files.'
+} elseif ($dll -eq '0593A66927B71BA62AB5E6E6B77E28D127A14BDCDECFBC6C87C04DD37222ECDA') {
+    'Build 8 native code. The screenshot-only update cannot fix the menu crash.'
+} else {
+    'Different or mixed build. Check the portable package and BUILD.txt.'
+}
+```
 
 ### Test the desktop assistant
 
