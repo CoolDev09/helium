@@ -1,4 +1,10 @@
 {
-  "run": 52157501849,
-  "sha256": "9FD46F53F43AF9192E557C04B410ADABC640DE17F29C31B1521BE16665DD069F"
+  "8": {
+    "artifact": 18014075693,
+    "sha256": "6ad13da4e9aeac562c36c3ab38515584c8a26c7a6a81932f6be643f4e4805bb0"
+  },
+  "10": {
+    "artifact": 18040880755,
+    "sha256": "a9be8b5b2fe49213bd3cca2fbe41920d4ed6ed6258eb5bade0cfdd1e1eeaf84b"
+  }
 }

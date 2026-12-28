@@ -8,7 +8,7 @@ Add-Type @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Text;
+
 public static class TestWindows {
     delegate bool Visitor(IntPtr window, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visit,IntPtr param);
@@ -24,6 +24,15 @@ public static class TestWindows {
             return true;
         },IntPtr.Zero);
         return handles.ToArray();
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr window,ref Point pos);
+    public static void Click(IntPtr window, int x, int y) {
+        var pos = new Point{x=x, y=y};
+        if (!ScreenToClient(window,ref pos)) throw new Exception("Missing menu");
+        int lp=(pos.y<<16)|(pos.x&0xffff);
+        if (!PostMessage(window,0x200,0,lp) || !PostMessage(window,0x201,1,lp) ||
+            !PostMessage(window,0x202,0,lp)) throw new Exception("Could not click");
     }
     public static void Key(IntPtr window, int code) {
         PostMessage(window,256,code,1);
@@ -51,7 +60,7 @@ function Find-MenuItem([string]$Name) {
                     $label = $item.Current.Name
                     if ($label -eq $Name) {
                         Write-Host "Found $label $($item.Current.ControlType.ProgrammaticName) enabled $($item.Current.IsEnabled) offscreen $($item.Current.IsOffscreen)"
-                        if ($item.Current.IsEnabled -and $item.Current.ControlType -eq [System.Windows.Automation.ControlType]::MenuItem) { return $item }
+                        if ($item.Current.IsEnabled -and $item.Current.ControlType -eq [System.Windows.Automation.ControlType]::MenuItem) { $script:popup = $handle; return $item }
                     }
                     if ($label) { $seen += $label }
                 }
@@ -82,8 +91,7 @@ if ($parent.TryGetCurrentPattern($expand, [ref]$pattern)) {
 $name = if ($Action -eq 'ask') { 'Ask about selection' } else { 'Summarize this page' }
 $command = Find-MenuItem $name
 Write-Output "Invoking Assistant > $name"
-if ($command.TryGetCurrentPattern($invoke, [ref]$pattern)) {
-    $pattern.Invoke()
-} else {
-    throw "Menu item has no invoke action"
-}
+# Queue mouse input on the popup. A synchronous accessibility Invoke can
+# intercept the browser's exception at the COM boundary on the old build.
+$bounds = $command.Current.BoundingRectangle
+[TestWindows]::Click($script:popup, ($bounds.X+$bounds.Width/2), ($bounds.Y+$bounds.Height/2))

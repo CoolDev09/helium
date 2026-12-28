@@ -14,6 +14,10 @@ permissions:
 jobs:
   menu:
     if: github.repository == 'CoolDev09/helium' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/perplexity-search'
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [8, 10]
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -25,18 +29,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $pin = Get-Content -Raw devutils/tests/windows_menu.json | ConvertFrom-Json
+          $pin = (Get-Content -Raw devutils/tests/windows_menu.json | ConvertFrom-Json).'${{ matrix.build }}'
           $package = "$env:RUNNER_TEMP/package"
-          gh run download $pin.run --repo CoolDev09/helium -n Helium-Windows-x64-unsigned -D $package
-          if ($LASTEXITCODE) { throw 'Could not fetch the portable package.' }
+          $archive = "$env:RUNNER_TEMP/build.zip"
+          gh api "repos/CoolDev09/helium/actions/artifacts/$($pin.artifact)/zip" > $archive
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -ne $pin.sha256) {
+            throw 'The downloaded archive does not match the pinned workflow artifact.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $package
+          Get-Content "$package/BUILD.txt"
           $zip = @(Get-Item "$package/helium_*_x64-windows.zip")
-          if ($zip.Count -ne 1 -or (Get-FileHash -LiteralPath $zip[0].FullName).Hash -ne $pin.sha256) {
-            throw 'Unexpected Windows package.'
+          if ($zip.Count -ne 1) { throw 'Expected one portable package.' }
+          foreach ($line in Get-Content "$package/SHA256SUMS.txt") {
+            $hash, $filename = $line -split '  ', 2
+            if ($filename -notmatch '^helium_[0-9.]+_x64-(windows.zip|installer.exe)$' -or
+                (Get-FileHash -LiteralPath "$package/$filename").Hash -ne $hash) { throw 'Invalid package digest.' }
+            Write-Host "Verified $filename $hash"
           }
           Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath "$env:RUNNER_TEMP/test-browser"
           $binary = Get-Item "$env:RUNNER_TEMP/test-browser/helium_*/chrome.exe" -ErrorAction Stop
           "HE_BIN=$($binary.FullName)" >> $env:GITHUB_ENV
-          if ($pin.run -eq 52157501849) { 'HE_BASELINE=true' >> $env:GITHUB_ENV }
+          foreach ($name in 'chrome.exe','chrome.dll','resources.pak') {
+            $hash = (Get-FileHash -LiteralPath (Join-Path $binary.DirectoryName $name)).Hash
+            Write-Host "Browser file $name $hash"
+          }
+          if ($pin.artifact -eq 18014075693) { 'HE_BASELINE=true' >> $env:GITHUB_ENV }
+      - name: Test the packaged settings, new tab and screenshot card
+        if: matrix.build == 10
+        env:
+          HE_TEST_SETTINGS: 'true'
+        run: node devutils/tests/windows_screenshot.mjs
       - name: Open Assistant from the actual Windows context menu
         shell: pwsh
         run: |
