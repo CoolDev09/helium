@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -121,6 +121,28 @@
+@@ -121,6 +121,32 @@
  void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
 +  registry->RegisterStringPref("helium.assistant.enter", "perplexity");
 +  registry->RegisterStringPref("helium.assistant.shiftEnter", "google");
@@ -8,6 +8,10 @@
 +  registry->RegisterBooleanPref("helium.assistant.borderless", true);
 +  registry->RegisterBooleanPref("helium.assistant.toolbar", true);
 +  registry->RegisterBooleanPref("helium.assistant.context", true);
++  registry->RegisterBooleanPref("helium.assistant.selectionGoogle", true);
++  registry->RegisterBooleanPref("helium.assistant.selectionChatGPT", true);
++  registry->RegisterBooleanPref("helium.assistant.selectionPerplexity", true);
++  registry->RegisterStringPref("helium.assistant.selectionTarget", "new");
 +  registry->RegisterBooleanPref("helium.assistant.split", true);
 +  registry->RegisterBooleanPref("helium.assistant.autoPage", true);
 +  registry->RegisterBooleanPref("helium.assistant.drafts", true);
@@ -31,7 +35,7 @@
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF;
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -717,6 +717,28 @@
+@@ -717,6 +717,32 @@
    (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumUiDensity] = settings_api::PrefType::kNumber;
@@ -41,6 +45,10 @@
 +  (*s_allowlist)["helium.assistant.borderless"] = settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.assistant.toolbar"] = settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.assistant.context"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.selectionGoogle"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.selectionChatGPT"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.selectionPerplexity"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.selectionTarget"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.split"] = settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.assistant.autoPage"] = settings_api::PrefType::kBoolean;
 +  (*s_allowlist)["helium.assistant.drafts"] = settings_api::PrefType::kBoolean;

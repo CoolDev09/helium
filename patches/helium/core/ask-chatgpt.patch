@@ -39,7 +39,7 @@
  #include <cstdio>
  #include <memory>
  #include <optional>
-@@ -1339,8 +1341,39 @@
+@@ -1339,8 +1341,85 @@
            browser->GetType() == BrowserWindowInterface::TYPE_APP_POPUP);
  }
  
@@ -54,15 +54,61 @@
 +  kAssistantStudy,
 +  kAssistantRewrite,
 +  kAssistantTranslate,
++  kSelectionSearchMenu,
++  kSelectionGoogle,
++  kSelectionChatGPT,
++  kSelectionPerplexity,
 +};
++
++struct SelectionSearch {
++  int command;
++  const char16_t* label;
++  const char* pref;
++  const char* endpoint;
++};
++
++constexpr auto kSelectionSearches = std::to_array<SelectionSearch>({
++    {kSelectionGoogle, u"Google", "helium.assistant.selectionGoogle",
++     "https://www.google" ".com/search"},
++    {kSelectionChatGPT, u"ChatGPT", "helium.assistant.selectionChatGPT",
++     "https://chatgpt.com/?hints=search"},
++    {kSelectionPerplexity, u"Perplexity", "helium.assistant.selectionPerplexity",
++     "https://www.perplexity.ai/search"},
++});
++
++GURL SelectionQueryUrl(int id, const std::u16string& selection) {
++  const auto& service = kSelectionSearches.at(id - kSelectionGoogle);
++  return net::AppendOrReplaceQueryParameter(
++      GURL(service.endpoint), "q", base::UTF16ToUTF8(selection));
++}
 +}  // namespace
 +
  void RenderViewContextMenu::InitMenu() {
    RenderViewContextMenuBase::InitMenu();
-+  if (GetBrowser() && GetProfile()->IsRegularProfile() &&
-+      GetProfile()->GetPrefs()->GetBoolean("helium.assistant.context") &&
-+      source_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() &&
-+      !IsPasswordField()) {
++  const bool assistant_allowed =
++      GetBrowser() && GetProfile()->IsRegularProfile() && !IsPasswordField() &&
++      source_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS();
++  // Keep a separate copy. AppendSearchProvider may later modify its input.
++  // Populating the menu never opens a tab or contacts a provider.
++  if (assistant_allowed && !params_.selection_text.empty() &&
++      params_.form_control_type != blink::mojom::FormControlType::kInputEmail &&
++      IsSearchAllowedByPolicy()) {
++    base::TrimWhitespace(params_.selection_text, base::TRIM_ALL,
++                         &selection_query_);
++    if (!selection_query_.empty()) {
++      for (const auto& service : kSelectionSearches) {
++        if (GetProfile()->GetPrefs()->GetBoolean(service.pref)) {
++          selection_search_menu_.AddItem(service.command, service.label);
++        }
++      }
++      if (selection_search_menu_.GetItemCount()) {
++        menu_model_.AddSubMenu(kSelectionSearchMenu, u"Search selection with",
++                               &selection_search_menu_);
++      }
++    }
++  }
++  if (assistant_allowed &&
++      GetProfile()->GetPrefs()->GetBoolean("helium.assistant.context")) {
 +    assistant_submenu_.AddItem(kAssistantCapture, u"Ask about a screenshot");
 +    if (params_.selection_text.empty()) {
 +      assistant_submenu_.AddItem(kAssistantSummary, u"Summarize this page");
@@ -79,20 +125,64 @@
  
    MaybeAppendGlicSmartSuggestionItem();
  
-@@ -3501,6 +3534,9 @@
+@@ -3501,6 +3580,28 @@
  // Menu delegate functions -----------------------------------------------------
  
  bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
++  if (id >= kSelectionSearchMenu && id <= kSelectionPerplexity) {
++    if (!GetBrowser() || !GetProfile()->IsRegularProfile() ||
++        selection_query_.empty() || !IsSearchAllowedByPolicy() ||
++        !source_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++      return false;
++    }
++#if BUILDFLAG(IS_CHROMEOS)
++    if (!IsCommandIdEnabled(IDC_CONTENT_CONTEXT_SEARCHWEBFORNEWTAB)) {
++      return false;
++    }
++#endif
++    if (id == kSelectionSearchMenu) {
++      return selection_search_menu_.GetItemCount() > 0;
++    }
++    const auto& service = kSelectionSearches.at(id - kSelectionGoogle);
++    return selection_search_menu_.GetIndexOfCommandId(id).has_value() &&
++           GetProfile()->GetPrefs()->GetBoolean(service.pref) &&
++           IsOpenLinkAllowedByDlp(SelectionQueryUrl(id, selection_query_));
++  }
 +  if (id >= kAssistantMenu && id <= kAssistantTranslate) {
 +    return GetBrowser() && GetProfile()->IsRegularProfile();
 +  }
  #if BUILDFLAG(IS_CHROMEOS)
    // Disable context menu in locked fullscreen mode to prevent users from
    // exiting this mode (the menu is not really disabled as the user can still
-@@ -3946,6 +3982,15 @@
+@@ -3946,6 +4047,40 @@
      return;
    }
    command_executed_ = true;
++
++  if (id >= kSelectionGoogle && id <= kSelectionPerplexity) {
++    if (!IsCommandIdEnabled(id)) {
++      return;
++    }
++    using Disposition = ui::mojom::WindowOpenDisposition;
++    const auto& target = GetProfile()->GetPrefs()->GetString(
++        "helium.assistant.selectionTarget");
++    const auto disposition = target == "background" ? Disposition::kNewBackgroundTab
++                             : target == "current" ? Disposition::kCurrentTab
++                                                   : Disposition::kNewForegroundTab;
++    auto navigation = GetOpenURLParamsWithExtraHeaders(
++        SelectionQueryUrl(id, selection_query_), GURL(), {}, disposition,
++        ui::PAGE_TRANSITION_LINK, std::string(), /*started_from_context_menu=*/true);
++    enterprise_data_protection::ShouldAllowSearchWith(
++        GetWebContentsForDataControls(), selection_query_.size(),
++        base::BindOnce(
++            [](base::WeakPtr<content::WebContents> tab, content::OpenURLParams params) {
++              if (tab) {
++                tab->OpenURL(params, {});
++              }
++            },
++            source_web_contents_->GetWeakPtr(), std::move(navigation)));
++    return;
++  }
 +
 +  if (id >= kAssistantCapture && id <= kAssistantTranslate) {
 +    static constexpr auto tasks = std::to_array<std::string_view>({
@@ -107,11 +197,13 @@
    if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-@@ -576,6 +576,7 @@
+@@ -576,6 +576,9 @@
    GURL main_frame_url_;
  
    ui::SimpleMenuModel profile_link_submenu_model_;
 +  ui::SimpleMenuModel assistant_submenu_{this};
++  ui::SimpleMenuModel selection_search_menu_{this};
++  std::u16string selection_query_;
    std::vector<base::FilePath> profile_link_paths_;
    bool multiple_profiles_open_;
  

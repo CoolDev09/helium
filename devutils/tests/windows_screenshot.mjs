@@ -103,11 +103,17 @@ try {
      }
    })(document)`;
    await waitFor(s,deep+`?.querySelector('#assistant-enter')?.getSelectedValue?.()==='perplexity'`,180);
-   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),22);
-   for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google']]){
+   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),26);
+   for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google'],['selectionTarget','background']]){
      await read(s,`(()=>{const choice=${deep}.querySelector('#assistant-${id}').shadowRoot.querySelector('select');
        choice.value='${value}';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
      await waitFor(s,deep+`.querySelector('#assistant-${id}').pref?.value==='${value}'`);
+   }
+   for (const provider of ['Google','ChatGPT','Perplexity']) {
+     const toggle = deep+`.querySelector('#assistant-selection${provider}')`;
+     await waitFor(s,toggle+`?.pref?.value===true`);
+     await read(s,toggle+`.click()`);
+     await waitFor(s,toggle+`?.pref?.value===false`);
    }
    await c('Page.navigate',{url:'chrome://helium-assistant/'},s);
    await waitFor(s,`document.getElementById('query')?.placeholder.startsWith('Search DuckDuckGo')`);

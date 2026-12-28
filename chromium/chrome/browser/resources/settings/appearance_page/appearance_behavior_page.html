@@ -32,6 +32,31 @@
   </settings-toggle-button>
 </settings-section>
 
+<settings-section page-title="Search selected text">
+  <div class="cr-row">
+    <div class="flex cr-padded-text">
+      <div>Open results in</div>
+      <div class="secondary">Right-click selected text and choose “Search selection with”. Only the service you choose receives the text.</div>
+    </div>
+    <settings-dropdown-menu id="assistant-selectionTarget" label="Open results in"
+        pref-key="helium.assistant.selectionTarget" menu-options="[[selectionTargets_]]">
+    </settings-dropdown-menu>
+  </div>
+  <settings-toggle-button id="assistant-selectionGoogle" class="hr"
+      pref-key="helium.assistant.selectionGoogle"
+      label="Show Google">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-selectionChatGPT" class="hr"
+      pref-key="helium.assistant.selectionChatGPT"
+      label="Show ChatGPT">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-selectionPerplexity" class="hr"
+      pref-key="helium.assistant.selectionPerplexity"
+      label="Show Perplexity">
+  </settings-toggle-button>
+  <div class="cr-row secondary">Turn off all three services to hide this submenu.</div>
+</settings-section>
+
 <settings-section page-title="Assistant">
   <settings-toggle-button id="assistant-toolbar"
       pref-key="helium.assistant.toolbar"

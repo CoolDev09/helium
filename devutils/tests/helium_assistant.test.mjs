@@ -375,7 +375,7 @@ test('the Settings page, profile registry and typed allowlist agree', () => {
   const html = read('chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html');
   const patch = read('patches/helium/settings/assistant-preferences.patch');
   const keys = Array.from(html.matchAll(/pref-key="(helium\.assistant\.\w+)"/g), m=>m[1]);
-  assert.equal(new Set(keys).size,22);
+  assert.equal(new Set(keys).size,26);
   for (const key of keys) {
     const type = patch.includes('RegisterBooleanPref("'+key+'"') ? 'Boolean' : 'String';
     assert.ok(patch.includes('Register'+type+'Pref("'+key+'"'),key);
@@ -397,4 +397,37 @@ test('all three new-tab search bindings accept independent overrides and keep UR
     assert.equal(searchEngine({ctrlKey:true,shiftKey:true},config),null);
   }
   assert.equal(searchEngine({ctrlKey:true},{ctrlEnter:'unknown'}),'chatgpt');
+});
+
+test('selection search is native, opt-in per query, and independently configurable', () => {
+  const menu = component.split('+++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc')[1]
+    .split('--- a/')[0].split('\n').filter(x=>x.startsWith('+')).map(x=>x.slice(1)).join('\n');
+  const show = menu.slice(menu.indexOf('const bool assistant_allowed'),menu.indexOf('if (id >= kSelectionSearchMenu'));
+  assert.match(show,/IsRegularProfile\(\).*?!IsPasswordField\(\)/);
+  assert.match(show,/!params_\.selection_text\.empty\(\)/);
+  assert.match(show,/!selection_query_\.empty\(\)/);
+  assert.match(show,/GetBoolean\(service\.pref\)/);
+  assert.match(show,/if \(selection_search_menu_\.GetItemCount\(\)\)/);
+  assert.match(show,/u"Search selection with"/);
+  assert.doesNotMatch(show,/OpenURL|SelectionQueryUrl|ShouldAllowSearchWith/);
+  assert.match(menu,/IsSearchAllowedByPolicy\(\)/);
+  assert.match(menu,/IsOpenLinkAllowedByDlp/);
+  assert.match(menu,/GetIndexOfCommandId\(id\).has_value/);
+  assert.match(menu,/net::AppendOrReplaceQueryParameter/);
+  assert.match(menu,/GURL\(service.endpoint\), "q", base::UTF16ToUTF8\(selection\)/);
+  const click = menu.slice(menu.indexOf('if (id >= kSelectionGoogle'),menu.indexOf('if (id >= kAssistantCapture'));
+  assert.match(click,/!IsCommandIdEnabled\(id\)/);
+  assert.match(click,/ShouldAllowSearchWith[\s\S]*tab->OpenURL/);
+  assert.match(click,/helium\.assistant\.selectionTarget/);
+  for(const name of ['Google','ChatGPT','Perplexity']){
+    assert.ok(menu.includes('u"'+name+'", "helium.assistant.selection'+name+'"'));
+    const line = menu.split('u"'+name+'", "helium.assistant.selection'+name+'"')[1].split('}')[0];
+    const url = new URL(line.split('"').filter((_,i)=>i%2).join(''));
+    const query = 'C++ & 3.14? é/東京 #'+name;
+    url.searchParams.set('q', query);
+    assert.equal(url.href.replaceAll('+','%20'),destination(query,name.toLowerCase()));
+  }
+  for(const target of ['NewForegroundTab','NewBackgroundTab','CurrentTab']){
+    assert.ok(click.includes('Disposition::k'+target));
+  }
 });

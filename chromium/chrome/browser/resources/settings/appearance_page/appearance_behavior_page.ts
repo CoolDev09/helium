@@ -27,6 +27,14 @@ export class AppearanceBehaviorPageElement extends PolymerElement {
           {name: 'Bing', value: 'bing'},
         ],
       },
+      selectionTargets_: {
+        type: Array,
+        value: () => [
+          {name: 'New tab', value: 'new'},
+          {name: 'Background tab', value: 'background'},
+          {name: 'Current tab', value: 'current'},
+        ],
+      },
       services_: {
         type: Array,
         value: () => [
