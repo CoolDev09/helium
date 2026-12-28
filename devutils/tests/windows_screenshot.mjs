@@ -31,7 +31,7 @@ async function tab(match) {
   const t=(await c('Target.getTargets')).targetInfos.find(match);
   if(t) {
     const {sessionId:s}=await c('Target.attachToTarget',{targetId:t.targetId,flatten:true});
-    await c('Runtime.enable',{},s);return s;
+    await c('Runtime.enable',{},s);await c('Page.enable',{},s);await c('Inspector.enable',{},s);return s;
   }
   await delay(100);
  }
@@ -44,13 +44,14 @@ async function waitFor(s,expr,count=80){
 }
 async function handle(e){
  const {method,params:p,sessionId:s}=e;
+ if(['Target.targetCreated','Target.targetDestroyed','Target.targetCrashed','Target.targetInfoChanged','Target.detachedFromTarget','Inspector.detached','Inspector.targetCrashed','Page.frameNavigated','Page.frameDetached','Page.javascriptDialogOpening'].includes(method))console.log('event',method,JSON.stringify(p).slice(0,320));
  if(method==='Runtime.exceptionThrown')console.log('ERROR',p.exceptionDetails.exception?.description||p.exceptionDetails.text);
  if(method==='Runtime.consoleAPICalled')console.log('log',p.args.map(a=>String(a.value).slice(0,220)));
  if(method==='Fetch.requestPaused'){
    const u=new URL(p.request.url);
    let body='';
    if(p.resourceType==='Document'){
-     console.log('fixture',u.href);
+     console.log('fixture',u.href,p.frameId);
      if(u.hostname==='test.invalid')body='<!doctype html><main><h1>Test page for Helium</h1><p>Triangle</p></main>';
      else if(['chatgpt.com','www.perplexity.ai'].includes(u.hostname)){
        body='<!doctype html><main><form><textarea id="'+(u.hostname==='chatgpt.com'?'prompt-textarea':'ask-input')+'"></textarea><input type="file" accept="image/*"><button data-testid="send-button" type="submit">Send</button></form></main><script>const file=document.querySelector("input"),field=document.querySelector("textarea"); file.onchange=()=>{const x=document.createElement("button"); x.setAttribute("aria-label","Remove file");x.textContent=file.files[0].name;file.parentNode.append(x)};document.querySelector("form").onsubmit=async e=>{e.preventDefault();const pic=await createImageBitmap(file.files[0]); const el=document.createElement("div"); el.className="prose"; el.setAttribute("data-message-author-role","assistant");el.textContent="Reply "+field.value+" "+pic.width+"x"+pic.height;document.querySelector("main").append(el)};</script>';
@@ -74,7 +75,7 @@ try {
    else handle(e).catch(err=>console.log('Event',err.message));
  };
  console.log((await c('Browser.getVersion')).product);
- await c('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
+ await c('Target.setDiscoverTargets',{discover:true});await c('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
  const s=await tab(t=>t.type==='page');
  await c('Page.navigate',{url:'https://test.invalid/'},s);
  await waitFor(s,'document.querySelector("h1")?.innerText==="Test page for Helium"');
@@ -99,6 +100,8 @@ try {
  for(const [type,x,y] of [['mousePressed',80,80],['mouseMoved',280,200],['mouseReleased',280,200]])await c('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1},popup);
  await waitFor(popup,'!document.getElementById("card").hidden');
  console.log('Card',await read(popup,'document.body.innerText'));
+ await read(popup,`(()=>{const orig=chrome.send;chrome.send=function(n,a){console.log('call',a[0],a[1],a[2]?.url,a[2]?.id);return orig.call(chrome,n,a)};const cb=cr.webUIResponse;cr.webUIResponse=function(i,s,v){console.log('response',i,s,JSON.stringify(v)?.slice(0,430));return cb.call(cr,i,s,v)};addEventListener('pagehide',()=>console.log('card unloaded'));})()`);
+ await delay(800);
  for(const provider of ['chatgpt','perplexity','google']){
   await read(popup,`document.querySelector('[data-provider="${provider}"]').click(); document.getElementById("queryShot").value='test-${provider}'; document.getElementById('sendShot').click()`);
   let last='';
@@ -112,6 +115,10 @@ try {
   if (provider!=='google') assert.ok(last.includes("200x120"), 'Missing crop: '+last);
   console.log('PASS native handoff and inline answer',provider);
  }
+} catch (error) {
+ await delay(2000);
+ console.log('Post-failure tabs',JSON.stringify(await c('Target.getTargets')).slice(0,1600));
+ throw error;
 } finally {
  if(ws?.readyState===1){await c('Browser.close').catch(()=>{}); ws.close();}
  await delay(700);
