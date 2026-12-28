@@ -1,7 +1,17 @@
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -121,6 +121,35 @@
+@@ -121,6 +121,45 @@
  void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
++  registry->RegisterBooleanPref("helium.assistant.sidebar", true);
++  registry->RegisterBooleanPref("helium.assistant.sideLeft", false);
++  registry->RegisterBooleanPref("helium.assistant.showWrite", true);
++  registry->RegisterBooleanPref("helium.assistant.showStudy", true);
++  registry->RegisterBooleanPref("helium.assistant.showResearch", true);
++  registry->RegisterBooleanPref("helium.assistant.showImage", true);
++  registry->RegisterBooleanPref("helium.assistant.addressEnter", true);
++  registry->RegisterBooleanPref("helium.assistant.addressShiftEnter", true);
++  registry->RegisterBooleanPref("helium.assistant.addressCtrlEnter", true);
++  registry->RegisterStringPref("helium.assistant.sideWidth", "420");
 +  registry->RegisterStringPref("helium.assistant.enter", "perplexity");
 +  registry->RegisterStringPref("helium.assistant.shiftEnter", "google");
 +  registry->RegisterStringPref("helium.assistant.ctrlEnter", "chatgpt");
@@ -38,10 +48,20 @@
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF;
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -717,6 +717,35 @@
+@@ -717,6 +717,45 @@
    (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumUiDensity] = settings_api::PrefType::kNumber;
++  (*s_allowlist)["helium.assistant.sidebar"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.sideLeft"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showWrite"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showStudy"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showResearch"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.showImage"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.addressEnter"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.addressShiftEnter"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.addressCtrlEnter"] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)["helium.assistant.sideWidth"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.enter"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.shiftEnter"] = settings_api::PrefType::kString;
 +  (*s_allowlist)["helium.assistant.ctrlEnter"] = settings_api::PrefType::kString;

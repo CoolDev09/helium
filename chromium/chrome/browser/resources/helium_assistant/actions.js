@@ -96,42 +96,44 @@ export function selectedReply(pageCode = '') {
   return selection.toString().trim();
 }
 
-// This runs once per user request in the paired ChatGPT tab. Only fill an
-// empty, visible web composer. Never click Send, type into login fields,
-// extract a conversation, or talk to a private ChatGPT endpoint.
-export async function fillComposer(path, text, image) {
-  const allowed = () => location.origin === 'https://chatgpt.com' &&
-    location.pathname === path && /^\/(?:c\/[\w-]+\/?)?$/.test(path) &&
-    document.visibilityState === 'visible';
-  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  for (let i = 0; i < 60; i++) {
-    if (!allowed()) return 'away';
-    const field = document.querySelector('#prompt-textarea') ||
-      document.querySelector('#mobile-composer-prompt,textarea[aria-label="Chat with ChatGPT" i],textarea[placeholder="Ask ChatGPT" i]');
-    if (!field || !field.checkVisibility({visibilityProperty:true, opacityProperty:true}) ||
-        (!field.isContentEditable && field.tagName !== 'TEXTAREA')) {
-      await wait(125);
-      continue;
-    }
-    const textarea = field.tagName === 'TEXTAREA';
-    const content = () => textarea ? field.value : field.innerText;
-    if (field.readOnly || field.disabled || field.getAttribute('aria-disabled') === 'true') return 'unavailable';
-    if (content().trim() || field.closest('form')?.querySelector('[data-testid="remove-file-button"],[data-testid="stop-button"]')) return 'occupied';
+// One synchronous step per browser-checked poll. No delayed page script
+// can write after cancellation or a change of the source document.
+export function fillComposer(path, text, image, state = {}) {
+  if (location.origin !== 'https://chatgpt.com' || location.search || location.hash ||
+      location.pathname !== path || !/^\/(?:c\/[\w-]+\/?)?$/.test(path) ||
+      document.visibilityState !== 'visible') return 'away';
+  const visible = el => el.checkVisibility({visibilityProperty:true, opacityProperty:true});
+  const fields = document.querySelectorAll('#prompt-textarea, #mobile-composer-prompt, textarea[aria-label="Chat with ChatGPT" i], textarea[placeholder="Ask ChatGPT" i], [contenteditable=true][aria-label="Chat with ChatGPT" i]');
+  const field = [...fields].find(el => visible(el) && (el.isContentEditable || el.tagName === 'TEXTAREA'));
+  if (state.field && field !== state.field) return 'check';
+  if (!field) return 'pending';
+  const content = () => field.tagName === 'TEXTAREA' ? field.value : field.innerText;
+  const composer = field.closest('form,[data-testid="composer"]') || field.parentElement;
+  const attached = () => [...(composer?.querySelectorAll(
+    '[data-testid*="remove-file"],[data-testid="attachment"],[data-testid="file-thumbnail"],[aria-label*="remove file" i],[aria-label*="remove image" i],[aria-label*="remove attachment" i],img[src^="blob:"]') || [])]
+    .some(el => visible(el) && !field.contains(el));
+  if (!state.field) {
+    if (field.readOnly || field.disabled || field.getAttribute('aria-disabled') === 'true') return 'pending';
+    if (content().trim() || attached() || composer?.querySelector('[data-testid="stop-button"]')) return 'occupied';
     field.focus();
-    if (!allowed() || document.activeElement !== field || content().trim()) return 'occupied';
+    if (document.activeElement !== field || content().trim()) return 'occupied';
+    state.field = field;
     if (!document.execCommand('insertText', false, text)) return 'unavailable';
-    await wait(100);
-    const normalize = s => s.replace(/\s+/gu, ' ').trim();
-    if (!allowed() || !field.isConnected || normalize(content()) !== normalize(text)) return 'check';
-    if (!image) return 'draft';
+    if (state.token) return 'pending';
+  }
+  const normalize = s => s.replace(/\s+/gu, ' ').trim();
+  if (!field.isConnected || normalize(content()) !== normalize(text)) return 'check';
+  if (!image) return 'draft';
+  if (!state.pasted) {
+    if (attached() || document.activeElement !== field) return 'manual-image';
     const bytes = Uint8Array.from(atob(image.split(',')[1]), ch => ch.charCodeAt(0));
     const data = new DataTransfer();
     data.items.add(new File([bytes], 'selection.png', {type:'image/png'}));
-    const paste = new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true, composed:true});
-    field.dispatchEvent(paste);
-    return paste.defaultPrevented ? 'image' : 'manual-image';
+    state.pasted = Date.now();
+    field.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true, composed:true}));
   }
-  return 'unavailable';
+  if (attached()) return 'image';
+  return Date.now()-state.pasted > 8000 ? 'manual-image' : 'pending';
 }
 
 // Injected once into the active top-level document after "Guide this page".
@@ -297,10 +299,18 @@ export function providerStep(id, phase, token, question, image) {
     const files = all('input[type=file]',root).filter(el => !el.hasAttribute('capture') &&
       !/camera/i.test(el.id) && !el.disabled && (!el.accept ||
         el.accept.split(',').some(t=>/^(image\/(\*|png)|\.png|\*\/\*)$/i.test(t.trim()))));
-    return files.find(el=>/photos|upload-files/i.test(el.id)) ||
-      files.find(el=>el.accept) || files.find(el=>el.multiple);
+    // Some providers mount one upload input just outside their form.
+    // Never select another form's file picker or guess between candidates.
+    if (root === document) {
+      const free = files.filter(el=>!el.form && !el.closest('form,[role=dialog],[data-testid="composer"]'));
+      return free.length === 1 && free[0].accept ? free[0] : null;
+    }
+    const preferred = files.filter(el=>/photos|upload-files/i.test(el.id));
+    return preferred.length === 1 ? preferred[0] : files.length === 1 ? files[0] : null;
   };
-  const hasImage = root => !!find(attachment,root) || root.innerText?.includes('screenshot.png');
+  const markers = root => all(attachment,root).filter(el=>visible(el) &&
+    !el.closest('textarea,[contenteditable=true],[role=textbox]'));
+  const hasImage = root => markers(root).some(el=>!already?.before?.has(el));
   const isBusy = root => !!find('[role=progressbar],[aria-busy=true],[data-uploading=true],[aria-label*="uploading" i]',root);
   const loggedOut = {error:'Sign in to '+(chat?'ChatGPT':'Perplexity')+' in Helium to attach images. Then try again.'};
   if (!google) {
@@ -362,7 +372,7 @@ export function providerStep(id, phase, token, question, image) {
       document.execCommand('insertText',false,question);
     }
     if (normalize(contents(field)) !== normalize(question)) return {error:'Could not fill the question. No image was attached.'};
-    globalThis.heliumScreenshot = {token, attached:true, field, composer};
+    globalThis.heliumScreenshot = {token, attached:true, field, composer, before:new Set(markers(composer))};
     if (file?.isConnected) inputFiles(file);
     else {
       const paste = new ClipboardEvent('paste',{clipboardData:inputFiles(),bubbles:true,cancelable:true,composed:true});
@@ -379,7 +389,7 @@ export function providerStep(id, phase, token, question, image) {
       return {error:'The service cleared or changed the draft before sending. Check your sign-in and retry.'};
     }
     const composer = controls(field);
-    if (composer !== already.composer && field !== already.field) return blocked;
+    if (composer !== already.composer) return blocked;
     const alert = text(find('[role=alert]'));
     if (/sign in|log in/i.test(alert)) return loggedOut;
     if (/upload failed|failed to upload|file too large|upload limit|unsupported file/i.test(alert)) {
@@ -406,23 +416,32 @@ export function providerStep(id, phase, token, question, image) {
       return {error:'The image search already contains text. Continue in Google Lens.'};
     }
     const form = field.form;
-    if (!form || !allowed.google.includes(new URL(form.action,location.href).origin)) return wait;
-    // Never degrade an image query into a plain text-only Google search.
-    if (!refinement && !one('input[name=vsrid],input[name=vsint],input[name=lns_surface],input[name=gsessionid]',form)) return wait;
+    // A label alone does not establish a visual search. Require a real,
+    // successful form control tied to the current image session.
+    const manual = {error:'Lens could not keep the image with your question. Choose View tab and refine the image there.'};
+    if (!form || field.name !== 'q' || form.method !== 'get' ||
+        !allowed.google.includes(new URL(form.action,location.href).origin)) return manual;
+    const params = new URL(location.href).searchParams;
+    const data = new FormData(form);
+    if (!['vsrid','vsint','gsessionid'].some(key => params.get(key)?.trim() &&
+        data.getAll(key).length === 1 && data.get(key) === params.get(key))) return manual;
     if (already?.refined) return blocked;
     field.focus({preventScroll:true});
     if (!field.value && !document.execCommand('insertText',false,question)) return wait;
     if (normalize(field.value) !== normalize(question)) return blocked;
     globalThis.heliumScreenshot = {token, refined:true, url:location.href};
-    const submit = find('button[type=submit],input[type=submit],button[aria-label="Search" i]',form);
-    if (submit && !disabled(submit)) submit.click();
-    else form.requestSubmit();
+    form.requestSubmit();
     return {next:'read'};
   }
 
   if (phase !== 'read') return blocked;
   if (google) {
     if (!results || (question && already?.refined && already.url === location.href)) return wait;
+    const params = new URL(location.href).searchParams;
+    if (!['vsrid','vsint','gsessionid'].some(key=>params.get(key)?.trim()) ||
+        (question && normalize(params.get('q')) !== normalize(question))) {
+      return {error:'The Lens result did not confirm the image and question. Check View tab.'};
+    }
     const overview = find('[data-attrid="wa:/description"],#search .hgKElc,#rso .LGOjhe,[data-attrid="description"]');
     if (overview && text(overview)) return {text:text(overview)};
     const snippets = all('#rso .VwiC3b,#search [data-sncf],#rso [data-content-feature="1"]')
@@ -449,17 +468,24 @@ export function providerStep(id, phase, token, question, image) {
 }
 
 
-// RenderFrameHost returns synchronous values. Start once, then poll the
-// same isolated document for the result without sending the draft again.
+// Store a short-lived request only in the target's isolated world. A poll
+// advances it once. Expiry only discards data and never touches the DOM.
 export function startDraft(token, path, text, image) {
-  const pending = globalThis.heliumDraft = {token, result:'pending'};
-  fillComposer(path, text, image).then(result => pending.result = result,
-    () => pending.result = 'unavailable');
+  const state = globalThis.heliumDraft = {token,path,text,image};
+  state.timer = setTimeout(()=>cancelDraft(token),26000);
   return 'pending';
+}
+export function cancelDraft(token) {
+  if (globalThis.heliumDraft?.token !== token) return false;
+  clearTimeout(globalThis.heliumDraft.timer);
+  delete globalThis.heliumDraft;
+  return true;
 }
 export function draftStatus(token) {
   const state = globalThis.heliumDraft;
   if (state?.token !== token) return 'unavailable';
-  if (state.result !== 'pending') delete globalThis.heliumDraft;
-  return state.result;
+  let result = 'unavailable';
+  try { result = fillComposer(state.path,state.text,state.image,state); }
+  finally { if (result !== 'pending') cancelDraft(token); }
+  return result;
 }

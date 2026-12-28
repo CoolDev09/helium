@@ -66,7 +66,12 @@ for (const button of document.querySelectorAll('#side,[data-task]')) {
 function render() {
   document.documentElement.dataset.theme = prefs.theme;
   document.body.dataset.background = prefs.background;
-  document.querySelector('.tools').hidden = !prefs.showTools;
+  const tools = [...document.querySelectorAll('[data-task]')];
+  for (const button of tools) {
+    const task = button.dataset.task;
+    button.hidden = settings['show'+task[0].toUpperCase()+task.slice(1)] === false;
+  }
+  document.querySelector('.tools').hidden = !prefs.showTools || tools.every(button=>button.hidden);
   $('shortcuts').hidden = !prefs.showLinks;
   $('add').hidden = !prefs.showLinks || prefs.links.length >= 8;
   $('shortcuts').replaceChildren();
@@ -156,3 +161,8 @@ for (let n = 0; n < 26; n++) {
     ' 880 ' + (240 + n * 13) + ' 1460 ' + (45 + n * 6));
   $('landscape').append(path);
 }
+
+$('browserSettings').onclick = guard(async () => {
+  $('options').close();
+  await request('settings');
+});

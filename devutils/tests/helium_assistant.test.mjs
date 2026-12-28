@@ -19,7 +19,7 @@ import {providers,runShot} from '../../chromium/chrome/browser/resources/helium_
 const root = new URL('../../', import.meta.url);
 const dir = 'chromium/chrome/browser/resources/helium_assistant/';
 const read = name => readFileSync(new URL(name, root), 'utf8');
-import {fillComposer, readContext, replaceSelection, selectedReply, runControl, providerStep, startDraft, draftStatus}
+import {fillComposer, readContext, replaceSelection, selectedReply, runControl, providerStep, startDraft, draftStatus, cancelDraft}
   from '../../chromium/chrome/browser/resources/helium_assistant/actions.js';
 const native = read('chromium/chrome/browser/ui/views/frame/helium_assistant.cc');
 const component = read('patches/helium/core/ask-chatgpt.patch');
@@ -175,7 +175,7 @@ test('browser only runs packaged operations for a matching document and profile'
   assert.match(native,/!self->Owns\(tab\)/);
   assert.match(native,/!viewed_ && tab != Active\(\)/);
   const code = read(dir+'actions.js').replaceAll('export ', '');
-  for (const op of ['readContext','replaceSelection','listControls','runControl','startDraft','draftStatus','selectedReply','providerStep']) {
+  for (const op of ['readContext','replaceSelection','listControls','runControl','startDraft','draftStatus','cancelDraft','selectedReply','providerStep']) {
     assert.ok(native.includes('action == "'+op+'"') || native.includes('action != "'+op+'"'));
     assert.equal(Function(code+'\nreturn typeof '+op)(),'function');
   }
@@ -186,6 +186,7 @@ test('draft completion is polled once per token without re-inserting text', asyn
   assert.equal(startDraft('request','/','hello',''),'pending');
   assert.equal(draftStatus('wrong'),'unavailable');
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cancelDraft('request'),true);
   assert.equal(draftStatus('request'),'unavailable');
   assert.equal(globalThis.heliumDraft,undefined);
 });
@@ -220,8 +221,8 @@ test('web handoff fills an empty composer once and never sends or replaces a dra
     closest:()=>null, getAttribute:()=>null, focus(){ document.activeElement = field; }};
   const actions = [];
   globalThis.location = new URL('https://chatgpt.com/');
-  globalThis.document = {visibilityState:'visible', querySelector(selector){
-    assert.equal(selector,'#prompt-textarea'); return field;
+  globalThis.document = {visibilityState:'visible', querySelectorAll(selector){
+    assert.ok(selector.includes('#mobile-composer-prompt')); return [{checkVisibility:()=>false},field];
   },execCommand(name, _, text){ actions.push(name); field.value=text; return true; }};
   t.after(()=>{ delete globalThis.location; delete globalThis.document; });
   assert.equal(await fillComposer('/','other',''),'occupied');
@@ -375,7 +376,7 @@ test('the Settings page, profile registry and typed allowlist agree', () => {
   const html = read('chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html');
   const patch = read('patches/helium/settings/assistant-preferences.patch');
   const keys = Array.from(html.matchAll(/pref-key="(helium\.assistant\.\w+)"/g), m=>m[1]);
-  assert.equal(new Set(keys).size,29);
+  assert.equal(new Set(keys).size,39);
   for (const key of keys) {
     const type = patch.includes('RegisterBooleanPref("'+key+'"') ? 'Boolean' : 'String';
     assert.ok(patch.includes('Register'+type+'Pref("'+key+'"'),key);
@@ -444,7 +445,7 @@ test('Helium commands are excluded from Chromium-only command recording', () => 
 test('dropdown properties have typed Polymer class members', () => {
   const ts = read('chromium/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.ts');
   const names = Array.from(ts.matchAll(/^      (\w+_): \{/gm),m=>m[1]);
-  assert.equal(names.length,8);
+  assert.equal(names.length,9);
   for (const name of names) assert.ok(ts.includes('protected declare '+name+': DropdownMenuOptionList;'),name);
 });
 

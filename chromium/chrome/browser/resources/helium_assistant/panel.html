@@ -8,6 +8,20 @@
   <script type="module" src="panel.js"></script>
 </head>
 <body class="panel">
+  <section id="chatBar" aria-label="Sidebar chat" hidden>
+    <div class="row">
+      <button id="tools">‹ Tools</button>
+      <strong>chatgpt.com</strong>
+      <button class="quiet" id="signIn" aria-label="Sign in with ChatGPT">Sign in</button>
+      <button class="quiet" id="reload" title="Reopen ChatGPT after signing in">Reload</button>
+      <button class="icon" id="closeChat" aria-label="Close sidebar"><i data-icon="x"></i></button>
+    </div>
+    <div class="row">
+      <span id="chatStatus" role="status" aria-live="polite"></span>
+      <button class="quiet" id="stopDraft" hidden>Stop</button>
+      <button class="quiet" id="popOut" hidden>Open in window</button>
+    </div>
+  </section>
   <header>
     <button id="mode" title="Choose how to answer"><i data-icon="chat"></i><span>ChatGPT</span><i data-icon="down"></i></button>
     <button class="quiet" id="login" title="Sign in on chatgpt.com">Sign in</button>
@@ -20,6 +34,7 @@
       <span class="orbit" aria-hidden="true"></span>
       <h1 id="heading">Ask about this page</h1>
       <p id="intro">Ask a question, highlight some text or select an area of the screen.</p>
+      <button id="openChat" class="scan"><i data-icon="chat"></i>Open ChatGPT in sidebar</button>
       <div id="tasks"></div>
       <button id="capture" class="scan"><i data-icon="scan"></i>Ask about screenshot <kbd>Alt Shift S</kbd></button>
       <button id="guide" class="scan"><i data-icon="globe"></i>Guide this page</button>
@@ -62,7 +77,7 @@
   </section>
   <dialog id="appPicker" aria-labelledby="appTitle">
     <div class="row"><h2 id="appTitle">ChatGPT apps</h2><button class="close icon" aria-label="Close"><i data-icon="x"></i></button></div>
-    <p>Choose which apps to ask ChatGPT to use for this question. Connect accounts on ChatGPT.</p>
+    <p>These add app names to your question. Select or connect the actual apps in ChatGPT.</p>
     <div id="appList"></div>
     <button id="directory" class="quiet"><i data-icon="globe"></i>Browse all apps</button>
     <p>For other apps, use @ or the + menu in your signed-in chat. Your workspace controls what’s available.</p>
@@ -70,18 +85,19 @@
   </dialog>
   <dialog id="options" aria-labelledby="optionsTitle">
     <div class="row"><h2 id="optionsTitle">Answers</h2><button class="close icon" aria-label="Close"><i data-icon="x"></i></button></div>
-    <label>Open replies in<select id="reply"><option value="web">ChatGPT beside this tab</option><option value="inline">This panel · OpenAI API</option></select></label>
+    <label>Open replies in<select id="reply"><option value="sidebar">ChatGPT in this sidebar</option><option value="web">ChatGPT beside this tab</option><option value="inline">This panel · OpenAI API</option></select></label>
     <section id="webInfo">
-      <p>Sign in on ChatGPT to use your account, models and history. Helium never asks for your password.</p>
-      <button class="quiet" id="account">Sign in to ChatGPT</button>
+      <p>Sign in on chatgpt.com to use your chats, models and connected apps. No API key needed.</p>
+      <button class="quiet" id="account">Sign in with ChatGPT</button>
       <label class="check"><input type="checkbox" id="drafts"> Fill drafts on chatgpt.com</label>
-      <p>ChatGPT receives the draft and any attachment when you open it. You review and send there. Turn this off to use the clipboard for attachments and URLs for short questions.</p>
+      <p>ChatGPT receives the draft and any attachment when you open it. You review and send there. Turn this off to paste manually in the sidebar. Short questions in tab mode may appear in the URL.</p>
     </section>
     <label class="check"><input type="checkbox" id="autoPage"> Include page text when I open the assistant</label>
     <section id="credentials" hidden>
-      <p>Use ChatGPT beside this tab for connected apps. Inline replies use GPT-5 mini with separate OpenAI API billing. Your key stays in this panel’s memory until you close it.</p>
+      <p>Choose ChatGPT for connected apps. Inline replies use GPT-5 mini with separate OpenAI API billing. Your key stays in this panel’s memory until you close it.</p>
       <label>OpenAI API key<input id="key" type="password" spellcheck="false" autocomplete="off" placeholder="sk-…"></label>
     </section>
+    <button class="quiet" id="browserSettings"><i data-icon="sliders"></i>All assistant settings</button>
     <p id="settingsError" role="alert"></p>
     <div class="row"><button class="quiet" id="forget" hidden>Forget key</button><button id="apply" class="primary">Apply</button></div>
   </dialog>

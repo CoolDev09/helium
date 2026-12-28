@@ -273,3 +273,19 @@ dialog textarea { resize:vertical; color:var(--ink); background:var(--paper); pa
 #result .row { flex-wrap:wrap; }
 #progress { color:var(--ink); font-size:13px; }
 #result #retry { color:var(--accent); font-weight:650; background:var(--tint); }
+
+/* The native view reserves 84 dips for this trusted strip above ChatGPT. */
+.panel.chatting { padding:0; overflow:auto; }
+.panel.chatting > :not(#chatBar) { display:none; }
+#chatBar { padding:5px 10px; background:var(--surface); border-bottom:1px solid var(--line); }
+#chatBar .row { gap:2px; min-height:34px; }
+#chatBar button { padding:6px; font-size:12px; white-space:nowrap; }
+#chatBar strong { flex:1; font-size:13px; text-align:center; letter-spacing:-.2px; }
+#tools, #stopDraft, #account { color:var(--accent); }
+#chatStatus { flex:1; font-size:12px; line-height:16px; color:var(--muted); padding-inline:6px; }
+#openChat { margin:0 0 12px; }
+#account { background:var(--tint); width:100%; padding:10px; }
+@media(max-width:350px) {
+  #chatBar { padding-inline:3px; }
+  #chatBar button { padding-inline:4px; }
+}

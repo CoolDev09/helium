@@ -19,6 +19,7 @@ function fail(job, message) {
   job.cancelled = true;
   setBusy(false);
   $('progress').textContent = message;
+  $('manual').hidden = false;
   $('retry').hidden = false;
   $('view').hidden = !job.tabId;
 }
@@ -44,7 +45,8 @@ function choose(provider) {
   input.placeholder = selected === 'google' ? 'Add to your image search…' : ({text:'Extract the text…',translate:'Translate to English…',solve:'Solve step by step…'})[defaultTask] || 'Explain this screenshot…';
   $('sendShot').title = sendLabel();
   $('scope').textContent = 'Send this crop and question to '+names[selected];
-  if (!running && current && current.provider !== selected) $('result').hidden = true;
+  $('sendShot').setAttribute('aria-label',sendLabel());
+  if (!running && current) $('result').hidden = current.provider !== selected;
   input.focus();
 }
 function setBusy(value) {
@@ -72,6 +74,18 @@ input.onkeydown = event => {
     event.preventDefault();
     if (!running) $('askShot').requestSubmit();
   }
+};
+$('copyCrop').onclick = $('copyPrompt').onclick = async event => {
+  try {
+    if (event.currentTarget.id === 'copyCrop') {
+      const bytes = Uint8Array.from(atob(shot.image.split(',')[1]), ch=>ch.charCodeAt(0));
+      await navigator.clipboard.write([new ClipboardItem({'image/png':new Blob([bytes],{type:'image/png'})})]);
+      $('copied').textContent = 'Crop copied';
+    } else {
+      await navigator.clipboard.writeText(input.value.trim() || current.query);
+      $('copied').textContent = 'Text copied';
+    }
+  } catch { $('copied').textContent = 'Copy failed'; }
 };
 $('copyAnswer').onclick = async () => {
   try {
@@ -116,11 +130,14 @@ $('askShot').onsubmit = event => {
   $('copyAnswer').textContent = 'Copy';
   $('copyAnswer').hidden = $('view').hidden = $('answer').hidden = true;
   setBusy(true);
-  const job = current = {provider:selected, cancelled:false};
+  $('manual').hidden = true;
+  $('copied').textContent = '';
+  const job = current = {provider:selected, cancelled:false, timeout};
   // This also covers a stalled browser callback or navigation with no result.
   job.timer = setTimeout(() => fail(job,
     names[job.provider]+' timed out. Check for an existing submission before retrying.'), timeout);
-  const query = input.value.trim() || (selected === 'google' ? '' : prompts[defaultTask]);
+  const query = job.query = input.value.trim() || (selected === 'google' ? '' : prompts[defaultTask]);
+  $('copyPrompt').hidden = !query;
   const post = msg => {
     if (job !== current || job.cancelled) return;
     if (msg.text) {

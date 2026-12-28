@@ -49,6 +49,8 @@
 #include "ui/base/resource/resource_bundle.h"
 #include "ui/base/webui/web_ui_util.h"
 #include "ui/views/controls/webview/webview.h"
+#include "ui/views/view.h"
+#include "ui/views/view_tracker.h"
 #include "ui/views/widget/widget.h"
 #include "url/origin.h"
 
@@ -58,6 +60,9 @@ using content::WebContents;
 using views::Widget;
 
 constexpr char kHost[] = "helium-assistant";
+// A sidebar guest is never a tab-strip index or a handle accepted by Lookup.
+constexpr int kSidebarChat = -1;
+constexpr int kChatBarHeight = 84;
 constexpr char kSurfaceKey[] = "helium-assistant-surface";
 
 std::string Document(WebContents* tab) {
@@ -139,8 +144,96 @@ class Surface : public base::SupportsUserData::Data,
     return base::Value(std::move(info));
   }
 
+  // The signed-in site is a separate top-level WebContents, in the regular
+  // profile. It never gets a Surface, WebUI bindings or access to the source.
+  // Keep the trusted navigation bar outside of its bounds, even on redirects.
+  bool ChatPage() const {
+    auto* page = web_contents();
+    return !snip && page && !page->IsCrashed() &&
+           ProviderOrigin(page->GetLastCommittedURL(), "chatgpt") &&
+           !page->GetLastCommittedURL().path().starts_with("/auth/") &&
+           !page->GetPrimaryMainFrame()->IsErrorDocument();
+  }
+
+  void LayoutChat(const gfx::Size& size) {
+    if (!tools || snip) {
+      return;
+    }
+    const bool show = chat && showing_chat && ChatPage();
+    const int top = std::min(kChatBarHeight, size.height());
+    tools.view()->SetBounds(0, 0, size.width(), show ? top : size.height());
+    if (chat) {
+      chat.view()->SetBounds(0, top, size.width(), size.height() - top);
+      chat.view()->SetVisible(show);
+    }
+  }
+
+  void PrimaryPageChanged(content::Page& page) override {
+    if (!snip && widget && !widget->IsClosed() && chat) {
+      LayoutChat(widget->GetClientAreaBoundsInScreen().size());
+    }
+  }
+
+  void HideChat() {
+    showing_chat = false;
+    if (chat) {
+      chat.view()->SetVisible(false);
+    }
+  }
+
+  void ResetChat() {
+    HideChat();
+    Observe(nullptr);
+    if (chat) {
+      auto* guest = chat.view();
+      chat.SetView(nullptr);
+      widget->GetContentsView()->RemoveChildViewT(guest).reset();
+    }
+  }
+
+  void ShowChat() {
+    if (!chat || !web_contents()) {
+      ResetChat();
+      auto* guest = widget->GetContentsView()->AddChildView(
+          std::make_unique<views::WebView>(browser->GetProfile()));
+      guest->SetVisible(false);
+      chat.SetView(guest);
+      const GURL start("https://chatgpt.com/");
+      Observe(guest->GetWebContents(start));
+      guest->LoadInitialURL(start);
+    }
+    showing_chat = true;
+    Layout();
+    if (ChatPage()) {
+      web_contents()->Focus();
+    }
+  }
+
+  base::Value DescribeChat() {
+    auto* page = web_contents();
+    const GURL& url = page->GetLastCommittedURL();
+    const bool allowed = ChatPage();
+    const bool pending = !!page->GetController().GetPendingEntry();
+    base::DictValue info;
+    info.Set("id", kSidebarChat);
+    info.Set("windowId", browser->GetSessionID().id());
+    info.Set("active", showing_chat);
+    info.Set("embedded", true);
+    info.Set("documentId", Document(page));
+    // Never pass an account redirect, auth query string or fragment to WebUI.
+    info.Set("url", allowed && !url.has_query() && !url.has_ref()
+                        ? url.spec() : std::string());
+    info.Set("pendingUrl", pending);
+    info.Set("status", page->IsLoading() ? "loading" : "complete");
+    info.Set("unreachable", page->IsCrashed() ||
+                                page->GetPrimaryMainFrame()->IsErrorDocument());
+    info.Set("outside", !allowed && !pending && !url.is_empty() && !url.IsAboutBlank());
+    info.Set("visible", chat && chat.view()->GetVisible());
+    return base::Value(std::move(info));
+  }
+
   void OnVisibilityChanged(content::Visibility visibility) override {
-    if (visibility == content::Visibility::VISIBLE) {
+    if (snip && visibility == content::Visibility::VISIBLE) {
       viewed_ = true;
     }
   }
@@ -235,8 +328,14 @@ class Surface : public base::SupportsUserData::Data,
     }
     gfx::Rect bounds(area);
     if (!snip) {
-      bounds.set_width(std::min(388, area.width()));
-      bounds.set_x(area.right() - bounds.width());
+      auto* settings = browser->GetProfile()->GetPrefs();
+      const auto& width = settings->GetString("helium.assistant.sideWidth");
+      const int desired = width == "360" ? 360 : width == "520" ? 520 : 420;
+      const int limit = std::min(area.width(), std::max(340, area.width() * 3 / 5));
+      bounds.set_width(std::min(desired, limit));
+      if (!settings->GetBoolean("helium.assistant.sideLeft")) {
+        bounds.set_x(area.right() - bounds.width());
+      }
     } else if (card_height) {
       bounds.set_size(gfx::Size(std::min(374, area.width()),
                                 std::min(card_height, area.height())));
@@ -257,8 +356,14 @@ class Surface : public base::SupportsUserData::Data,
     if (widget->GetWindowBoundsInScreen() != bounds) {
       widget->SetBounds(bounds);
     }
+    if (!snip && widget && !widget->IsClosed()) {
+      LayoutChat(bounds.size());
+    }
   }
 
+  views::ViewTracker tools;
+  views::ViewTracker chat;
+  bool showing_chat = false;
   base::WeakPtr<BrowserWindowInterface> browser;
   base::WeakPtr<Widget> widget;
   const bool snip;
@@ -313,14 +418,19 @@ bool Show(WebContents* tab, std::string_view task, std::u16string selection,
     params.bounds = tab->GetContainerBounds();
     auto* widget = new Widget();
     widget->Init(std::move(params));
-    auto* view = widget->SetContentsView(
-        std::make_unique<views::WebView>(browser->GetProfile()));
+    auto web_view = std::make_unique<views::WebView>(browser->GetProfile());
+    auto* view = snip ? widget->SetContentsView(std::move(web_view))
+                      : widget->SetContentsView(std::make_unique<views::View>())
+                            ->AddChildView(std::move(web_view));
     const GURL url(snip ? "chrome://helium-assistant/snip.html"
                         : "chrome://helium-assistant/panel.html");
     WebContents* contents = view->GetWebContents(url);
     holder = contents->GetWeakPtr();
     auto state = std::make_unique<Surface>(browser, widget, snip);
     surface = state.get();
+    if (!snip) {
+      surface->tools.SetView(view);
+    }
     contents->SetUserData(kSurfaceKey, std::move(state));
     view->LoadInitialURL(url);
   }
@@ -328,6 +438,7 @@ bool Show(WebContents* tab, std::string_view task, std::u16string selection,
   surface->original = Document(tab);
   base::DictValue job;
   job.Set("tabId", surface->source);
+  job.Set("documentId", surface->original);
   job.Set("task", task);
   job.Set("clipped", selection.size() > 16000);
   job.Set("selection", base::UTF16ToUTF8(selection.substr(0, 16000)));
@@ -354,6 +465,13 @@ int Number(const base::DictValue& data, std::string_view key) {
 // Expose only the assistant's non-secret profile settings to its own WebUI.
 base::Value AssistantOptions(PrefService* prefs) {
   base::DictValue options;
+  options.Set("sidebar", prefs->GetBoolean("helium.assistant.sidebar"));
+  options.Set("sideLeft", prefs->GetBoolean("helium.assistant.sideLeft"));
+  options.Set("sideWidth", prefs->GetString("helium.assistant.sideWidth"));
+  options.Set("showWrite", prefs->GetBoolean("helium.assistant.showWrite"));
+  options.Set("showStudy", prefs->GetBoolean("helium.assistant.showStudy"));
+  options.Set("showResearch", prefs->GetBoolean("helium.assistant.showResearch"));
+  options.Set("showImage", prefs->GetBoolean("helium.assistant.showImage"));
   options.Set("enter", prefs->GetString("helium.assistant.enter"));
   options.Set("shiftEnter", prefs->GetString("helium.assistant.shiftEnter"));
   options.Set("ctrlEnter", prefs->GetString("helium.assistant.ctrlEnter"));
@@ -426,6 +544,19 @@ class Handler : public content::WebUIMessageHandler {
     if (op == "options" && (home || panel || (self && self->snip))) {
       return reply(AssistantOptions(prefs));
     }
+    if (op == "settings" && (home || panel)) {
+      auto* owner = panel ? self->browser.get()
+                          : GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(contents);
+      if (!owner) {
+        return Fail(id);
+      }
+      NavigateParams params(owner, GURL("chrome://settings/appearance"),
+                            ui::PAGE_TRANSITION_AUTO_BOOKMARK);
+      params.disposition = panel ? ui::mojom::WindowOpenDisposition::kNewWindow
+                                 : ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+      Navigate(&params);
+      return reply(base::Value(!!params.navigated_or_inserted_contents));
+    }
     if (op == "saveOptions" && (home || panel)) {
       // The existing Customize and panel dialogs share these settings.
       // Local data from older builds must never overwrite explicit choices.
@@ -451,6 +582,9 @@ class Handler : public content::WebUIMessageHandler {
           prefs->SetBoolean("helium.assistant.showTools", *value);
         }
       } else {
+        if (auto value = data.FindBool("sidebar"); value && !migrate) {
+          prefs->SetBoolean("helium.assistant.sidebar", *value);
+        }
         if (auto value = data.FindBool("autoPage"); value && writable("helium.assistant.autoPage")) {
           prefs->SetBoolean("helium.assistant.autoPage", *value);
         }
@@ -480,6 +614,38 @@ class Handler : public content::WebUIMessageHandler {
     }
     auto* active = self->Active();
     WebContents* tab = self->Lookup(Number(data, "id"));
+    if (panel && op == "sidebar") {
+      const auto mode = String(data, "mode");
+      if (mode == "hide" || mode == "reset") {
+        if (mode == "reset") {
+          self->ResetChat();
+        } else {
+          self->HideChat();
+        }
+        self->Layout();
+        contents->Focus();
+        return reply(base::Value(true));
+      }
+      if ((mode != "show" && mode != "reload") ||
+          !prefs->GetBoolean("helium.assistant.sidebar")) {
+        return Fail(id);
+      }
+      if (mode == "reload") {
+        self->ResetChat();
+      }
+      self->ShowChat();
+      return reply(self->DescribeChat());
+    }
+    if (panel && Number(data, "id") == kSidebarChat && self->web_contents()) {
+      if (op == "tab") {
+        return reply(self->DescribeChat());
+      }
+      if (op == "page" && self->ChatPage() && IsWebPage(self->web_contents()) &&
+          prefs->GetBoolean("helium.assistant.sidebar")) {
+        return Page(id, self, self->web_contents(), data);
+      }
+      return Fail(id);
+    }
     if (op == "active") {
       return reply(self->Describe(active));
     }
@@ -608,13 +774,27 @@ class Handler : public content::WebUIMessageHandler {
         return Fail(id);
       }
     } else if (action == "startDraft" || action == "draftStatus" ||
-               action == "selectedReply") {
-      if (tab != self->Lookup(self->partner) ||
-          !ProviderOrigin(tab->GetLastCommittedURL(), "chatgpt") ||
-          (action != "selectedReply" && self->Active() != tab)) {
+               action == "cancelDraft" || action == "selectedReply") {
+      const bool embedded = tab == self->web_contents();
+      const bool writing = action == "startDraft" || action == "draftStatus";
+      const auto& url = tab->GetLastCommittedURL();
+      if (!ProviderOrigin(url, "chatgpt") || url.has_query() || url.has_ref() ||
+          (embedded && writing && !self->showing_chat) ||
+          (!embedded && (tab != self->Lookup(self->partner) ||
+                          (writing && self->Active() != tab)))) {
         return Fail(id);
       }
-    } else if (self->Active() != tab ||
+      if (writing) {
+        auto* source = self->Lookup(Number(data, "sourceId"));
+        if (!source || Document(source) != String(data, "sourceDocument") ||
+            source->GetLastCommittedURL().spec() != String(data, "sourceUrl") ||
+            source->GetController().GetPendingEntry() ||
+            (embedded && source != self->Active()) ||
+            !self->browser->GetProfile()->GetPrefs()->GetBoolean("helium.assistant.drafts")) {
+          return Fail(id);
+        }
+      }
+    } else if (tab == self->web_contents() || self->Active() != tab ||
                (action != "readContext" && action != "replaceSelection" &&
                 action != "listControls" && action != "runControl")) {
       return Fail(id);

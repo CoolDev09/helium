@@ -45,6 +45,14 @@ export class AppearanceBehaviorPageElement extends PolymerElement {
           {name: 'Google Lens', value: 'google'},
         ],
       },
+      widths_: {
+        type: Array,
+        value: () => [
+          {name: 'Compact (360 px)', value: '360'},
+          {name: 'Standard (420 px)', value: '420'},
+          {name: 'Wide (520 px)', value: '520'},
+        ],
+      },
       timeouts_: {
         type: Array,
         value: () => [
@@ -93,6 +101,7 @@ export class AppearanceBehaviorPageElement extends PolymerElement {
   protected declare engines_: DropdownMenuOptionList;
   protected declare selectionTargets_: DropdownMenuOptionList;
   protected declare services_: DropdownMenuOptionList;
+  protected declare widths_: DropdownMenuOptionList;
   protected declare timeouts_: DropdownMenuOptionList;
   protected declare questions_: DropdownMenuOptionList;
   protected declare actions_: DropdownMenuOptionList;

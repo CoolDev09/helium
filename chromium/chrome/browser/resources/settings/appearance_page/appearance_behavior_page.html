@@ -26,6 +26,19 @@
         pref-key="helium.assistant.ctrlEnter" menu-options="[[engines_]]">
     </settings-dropdown-menu>
   </div>
+  <settings-toggle-button id="assistant-addressEnter" class="hr"
+      pref-key="helium.assistant.addressEnter"
+      label="Use the Enter shortcut in the address bar"
+      sub-label="Turn a shortcut off to restore normal address bar behavior. New tabs keep the choices above.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-addressShiftEnter" class="hr"
+      pref-key="helium.assistant.addressShiftEnter"
+      label="Use Shift + Enter in the address bar">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-addressCtrlEnter" class="hr"
+      pref-key="helium.assistant.addressCtrlEnter"
+      label="Use Ctrl + Enter in the address bar">
+  </settings-toggle-button>
   <settings-toggle-button id="assistant-showKeys" class="hr"
       pref-key="helium.assistant.showKeys"
       label="Show search shortcuts on new tabs"
@@ -72,10 +85,25 @@
       pref-key="helium.assistant.context"
       label="Show Assistant in the right-click menu">
   </settings-toggle-button>
+  <settings-toggle-button id="assistant-sidebar" class="hr"
+      pref-key="helium.assistant.sidebar"
+      label="Show ChatGPT conversations in the sidebar"
+      sub-label="Sign in on chatgpt.com to use your chats. Turn this off to use a browser tab instead.">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-sideLeft" class="hr"
+      pref-key="helium.assistant.sideLeft"
+      label="Place the assistant on the left">
+  </settings-toggle-button>
+  <div class="cr-row hr">
+    <div class="flex cr-padded-text">Sidebar width</div>
+    <settings-dropdown-menu id="assistant-sideWidth" label="Sidebar width"
+        pref-key="helium.assistant.sideWidth" menu-options="[[widths_]]">
+    </settings-dropdown-menu>
+  </div>
   <settings-toggle-button id="assistant-split" class="hr"
       pref-key="helium.assistant.split"
-      label="Open ChatGPT beside the current tab"
-      sub-label="When off, ChatGPT opens in a separate tab.">
+      label="Use split view for ChatGPT tabs"
+      sub-label="Applies when sidebar chat is off.">
   </settings-toggle-button>
   <settings-toggle-button id="assistant-autoPage" class="hr"
       pref-key="helium.assistant.autoPage"
@@ -89,7 +117,7 @@
   <settings-toggle-button id="assistant-apps" class="hr"
       pref-key="helium.assistant.apps"
       label="Show the ChatGPT apps picker"
-      sub-label="Choose connected apps for each question. Manage connections in ChatGPT.">
+      sub-label="Ask for an app by name. Manage access and select connected apps in ChatGPT.">
   </settings-toggle-button>
   <settings-toggle-button id="assistant-guide" class="hr"
       pref-key="helium.assistant.guide"
@@ -182,6 +210,22 @@
   <settings-toggle-button id="assistant-showTools" class="hr"
       pref-key="helium.assistant.showTools"
       label="Show ChatGPT tools on new tabs">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-showWrite" class="hr"
+      pref-key="helium.assistant.showWrite"
+      label="Show Write">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-showStudy" class="hr"
+      pref-key="helium.assistant.showStudy"
+      label="Show Study">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-showResearch" class="hr"
+      pref-key="helium.assistant.showResearch"
+      label="Show Research">
+  </settings-toggle-button>
+  <settings-toggle-button id="assistant-showImage" class="hr"
+      pref-key="helium.assistant.showImage"
+      label="Show Analyze image">
   </settings-toggle-button>
   <settings-toggle-button id="assistant-showLinks" class="hr"
       pref-key="helium.assistant.showLinks"

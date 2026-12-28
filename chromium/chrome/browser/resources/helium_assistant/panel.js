@@ -15,7 +15,46 @@ const question = $('question');
 const excerpt = $('excerpt');
 const here = (await host.active()).windowId;
 let key = '', image = '', history = [], request = null, busy = false, epoch = 0;
-let sourceTab = null;
+let sourceTab = null, source = null, inChat = false;
+const sidebar = () => !key && profile.sidebar !== false;
+function bindSource(tab) {
+  source = tab;
+  sourceTab = tab.id;
+}
+function sameDocument(tab) {
+  return tab && tab.id === sourceTab && tab.documentId === source?.documentId && tab.url === source.url;
+}
+async function checkSource() {
+  const tab = await host.tab(sourceTab);
+  if (!sameDocument(tab) || tab.pendingUrl || tab.windowId !== here) {
+    throw new Error('The original page changed. Review the page before sharing.');
+  }
+}
+function chatNotice(message) {
+  $('chatStatus').textContent = message;
+  status(message);
+}
+function chatMode(visible) {
+  inChat = visible;
+  $('chatBar').hidden = !visible;
+  document.body.classList.toggle('chatting',visible);
+}
+function hideChat(reset = false) {
+  chatMode(false);
+  if (reset) partner = thread = null;
+  return command('sidebar',{mode:reset ? 'reset' : 'hide'}).catch(()=>{});
+}
+async function showChat(version, reload = false) {
+  const tab = await command('sidebar',{mode:reload ? 'reload' : 'show'});
+  if (epoch !== version) { await hideChat(); return; }
+  partner = tab.id;
+  thread = chatPath(tab,here);
+  $('popOut').hidden = !thread || thread === '/';
+  chatNotice(tab.visible ? 'Chat with your ChatGPT account here.' : 'Loading ChatGPT…');
+  chatMode(true);
+  render();
+  return tab.id;
+}
 let partner = null, thread = null, editTarget = null, collapsed = false, fallback = false;
 const priorSharing = (await store.get('sharing')).sharing;
 let profile = await browserOptions('sharing',priorSharing).catch(()=>({}));
@@ -40,6 +79,11 @@ function render() {
   $('attachment').hidden = !(image || excerpt.value || $('sourceLabel').textContent);
   $('preview').hidden = !image;
   $('login').hidden = !!key;
+  $('openChat').hidden = !sidebar() || !!partner;
+  $('openChat').disabled = busy;
+  $('stopDraft').hidden = !request || !!key;
+  $('reload').disabled = $('signIn').disabled = busy;
+  $('popOut').disabled = busy;
   $('sources').hidden = profile.apps === false || !!key || !!guide;
   $('appTags').replaceChildren();
   for (const app of apps.filter(item => chosen.includes(item.slug))) {
@@ -57,7 +101,8 @@ function render() {
   $('guide').hidden = profile.guide === false || !!key || $('tasks').hidden || !!guide;
   $('guide').disabled = $('plan').disabled = $('endGuide').disabled = busy;
   excerpt.readOnly = busy || !!guide;
-  $('back').hidden = $('resume').hidden = !partner;
+  $('back').hidden = !partner || partner === -1;
+  $('resume').hidden = !partner;
   $('copyDraft').hidden = !draft && !fallback;
   $('copyDraft').textContent = image ? 'Copy image' : 'Copy draft instead';
   $('copyDraft').hidden ||= !image && !excerpt.value && !question.value.trim();
@@ -69,14 +114,14 @@ function render() {
   question.placeholder = guide ? 'What should Helium do on this page?' : partner ? 'Ask a follow-up' : excerpt.value ? 'Ask about this text' : 'Ask ChatGPT anything';
   $('submit').disabled = busy && !request;
   $('submit').querySelector('span').textContent = request ? 'Stop' :
-    key ? 'Send' : draft ? (partner ? 'Continue chat' : 'Open draft') : choice.copy ? 'Copy & open' : 'Ask ChatGPT';
+    key ? 'Send' : draft ? (partner ? 'Continue chat' : 'Open draft') : (sidebar() || choice.copy) ? 'Copy & open' : 'Ask ChatGPT';
   $('submit').querySelector('svg').toggleAttribute('hidden', !!request);
   $('notice').textContent = key
     ? 'Sends to OpenAI with your API key. Includes up to four prior exchanges.'
     : draft ? (image || excerpt.value || guide ? 'Shares the attachment with ChatGPT when you open the draft.' :
-      'Opens your draft in ChatGPT for review before sending.')
+      sidebar() ? 'Review your draft and press Send in the sidebar.' : 'Review your draft and press Send in ChatGPT.')
     : image ? 'Paste the image in ChatGPT first. Then copy and paste your question.'
-    : choice.copy ? 'Copies the prompt and excerpt. Paste in ChatGPT to send.'
+    : (sidebar() || choice.copy) ? 'Copies the prompt and excerpt. Paste in ChatGPT to send.'
     : 'Opens ChatGPT. Typed questions appear in the URL.';
   for (const el of document.querySelectorAll('#tasks button, #capture, #ask .icon, #mode, #settings, #detach, #login, #copyDraft, #follow button')) el.disabled = busy;
   question.readOnly = busy;
@@ -96,8 +141,9 @@ function detach(keepEdit = false) {
   $('sourceLabel').textContent = '';
   render();
 }
-function clear() {
+function clear(keepText = false) {
   epoch++;
+  if (partner === -1 || inChat) hideChat(true);
   chosen = [];
   $('appPicker').close();
   partner = thread = null;
@@ -108,7 +154,7 @@ function clear() {
   busy = false;
   history = [];
   $('messages').replaceChildren();
-  question.value = '';
+  if (!keepText) question.value = '';
   status();
   detach();
 }
@@ -134,7 +180,7 @@ $('copyQuestion').onclick = guard(async () => {
   status('Question copied. Paste it alongside the image.');
 });
 $('reset').onclick = guard(async () => {
-  if (partner) await host.activate(sourceTab);
+  if (partner && partner !== -1) await host.activate(sourceTab);
   clear();
   setPageTools(!!(await active()).url?.match(/^https?:/));
   question.focus();
@@ -174,7 +220,7 @@ async function attachPage(task, automatic = false, job = null) {
   const tab = await active(true);
   if (version !== epoch || read !== reading || tab.pendingUrl) return;
   if (automatic && (chosen.length || new URL(tab.url).origin === new URL(chat).origin || !sharing.autoPage)) return;
-  sourceTab = tab.id;
+  bindSource(tab);
   const token = crypto.randomUUID();
   const selectionOnly = !!job?.selection || task === 'rewrite';
   const frame = await host.page(tab, 'readContext', [token, selectionOnly]);
@@ -382,7 +428,7 @@ $('guide').onclick = guard(async () => {
   while (describeControls(items).length > 16000) items.pop();
   const labels = describeControls(items);
   chosen = [];
-  sourceTab = tab.id;
+  bindSource(tab);
   attachText(labels, 'Page controls · ' + items.length);
   guide = {token, code:token.slice(0,8), tab, documentId:frame.documentId, labels, items, steps:[]};
   status('Check the control labels below. Send your request in ChatGPT, then choose Review steps here.');
@@ -510,15 +556,16 @@ $('useApps').onclick = () => {
   render();
   question.focus();
 };
-$('fullChat').onclick = guard(async () => {
+$('openChat').onclick = $('fullChat').onclick = guard(async () => {
   $('appPicker').close();
   const version = epoch;
   busy = true;
   render();
   try {
-    if (partner) await host.activate(partner);
+    if (sidebar()) await showChat(version);
+    else if (partner) await host.activate(partner);
     else await companion(version);
-    if (epoch === version) setPageTools(false);
+    if (epoch === version && !sidebar()) setPageTools(false);
   } finally {
     if (epoch === version) { busy = false; render(); }
   }
@@ -526,19 +573,37 @@ $('fullChat').onclick = guard(async () => {
 
 // ChatGPT handles authentication in a normal, first-party window in this
 // profile. The panel never needs to read login state, tokens or cookies.
-$('account').onclick = $('login').onclick = guard(async () => {
+$('signIn').onclick = $('account').onclick = $('login').onclick = guard(async () => {
   $('options').close();
   await host.open(signIn, {window:true});
-  status('Finish signing in on ChatGPT, then return here. Your draft stays on this page.');
+  chatNotice(inChat ? 'After signing in, choose Reload here.' :
+    'Finish signing in on chatgpt.com, then return here. Your draft is saved in this panel.');
 });
 
 $('back').onclick = guard(() => host.activate(sourceTab));
-$('resume').onclick = guard(() => host.activate(partner));
+$('resume').onclick = guard(() => partner === -1 ? showChat(epoch) : host.activate(partner));
+$('browserSettings').onclick = guard(async () => {
+  $('options').close();
+  await command('settings');
+});
+$('tools').onclick = guard(async () => {
+  request?.abort();
+  await hideChat();
+  question.focus();
+});
+$('stopDraft').onclick = () => request?.abort();
+$('reload').onclick = guard(() => showChat(epoch,true));
+$('popOut').onclick = guard(async () => {
+  const path = chatPath(await host.tab(-1),here);
+  if (path && path !== '/') await host.open(new URL(path,chat).href,{window:true});
+});
 
 async function companion(version) {
   const current = await active();
-  if (!sourceTab) sourceTab = current.id;
+  if (!sourceTab) bindSource(current);
   if (current.id !== sourceTab && current.id !== partner) throw new Error('Return to the original page.');
+  if (version !== epoch) return;
+  if (sidebar()) return showChat(version);
   if (partner) {
     const tab = await host.tab(partner).catch(() => null);
     if (version !== epoch) return;
@@ -560,36 +625,47 @@ async function companion(version) {
 async function webReply(text, version) {
   if (sharing.drafts && !fallback) {
     const prompt = webPrompt(text);
+    request = new AbortController();
+    const signal = request.signal;
+    render();
     status('Opening ChatGPT…');
     const id = await companion(version);
     if (!id || version !== epoch) return;
     const valid = () => version === epoch && partner === id;
-    const result = await transfer(host, id, here, prompt, image, valid).catch(() => 'unavailable');
+    if (inChat) chatNotice('Preparing your draft…');
+    const result = await transfer(host, id, here, prompt, image, valid, source, signal).catch(() => 'unavailable');
     if (!valid()) return;
     if (result === 'draft' || result === 'image') {
       question.value = '';
       chosen = [];
       detach(true);
-      status(guide ? 'Send in ChatGPT. When the plan is ready, choose Review steps to load it.' :
+      chatNotice(guide ? 'Press Send, then Tools → Review steps.' :
         result === 'draft' ? 'Review and send in ChatGPT.' :
-        'Check the image finished attaching before you send in ChatGPT.');
+        'Check the image upload before pressing Send.');
     } else if (result === 'occupied') {
-      status('Your ChatGPT draft is still there. Send or clear it first, then try again.');
+      chatNotice('Send or clear the existing draft. Your question is in Tools.');
     } else if (result === 'manual-image') {
-      status('The question is in ChatGPT. Use Copy image, then paste it next to the question.');
+      chatNotice('Check the draft. In Tools, copy the image and paste it here.');
     } else {
-      status('Check the ChatGPT tab and sign in if needed. Retry or copy the draft below.');
+      chatNotice(signal.aborted ? 'Stopped. Check the draft before retrying.' :
+        inChat ? 'Check sign-in. Open Tools to retry or copy your draft.' :
+        'Check ChatGPT and sign in if needed. Retry or copy the draft below.');
     }
     return;
   }
   const plan = handoff(text, guide?.labels || excerpt.value || chosen.length, image);
   if (plan.copy === 'image') {
     await navigator.clipboard.write([new ClipboardItem({'image/png':png(image)})]);
-  } else if (plan.copy === 'text') {
+  } else if (sidebar() || plan.copy === 'text') {
     await navigator.clipboard.writeText(webPrompt(text));
   }
   const tab = await active();
   if (version !== epoch) return;
+  if (sidebar()) {
+    await showChat(version);
+    if (epoch === version) chatNotice(image ? 'Paste your image. Copy the question from Tools.' : 'Paste your draft here and press Send.');
+    return;
+  }
   const opened = await openBeside(host, tab, plan.url);
   if (version !== epoch) return;
   sourceTab ??= tab.id;
@@ -613,6 +689,8 @@ $('ask').onsubmit = guard(async event => {
   busy = true;
   render();
   try {
+    await checkSource();
+    if (version !== epoch) return;
     if (key) await inlineReply(text || defaultImage, version);
     else await webReply(text || defaultImage, version);
   } catch (e) {
@@ -625,10 +703,10 @@ $('ask').onsubmit = guard(async event => {
         const current = await active().catch(() => null);
         if (version !== epoch) return;
         if (current && current.id !== sourceTab && current.id !== partner) {
-          clear();
-          sourceTab = current.id;
+          clear(true);
+          bindSource(current);
         }
-        setPageTools(current?.id === sourceTab);
+        setPageTools(current?.id === sourceTab && /^https?:/.test(current.url));
       }
       render();
     }
@@ -643,7 +721,7 @@ function options() {
 }
 $('reply').onchange = options;
 $('settings').onclick = $('mode').onclick = () => {
-  $('reply').value = key ? 'inline' : 'web';
+  $('reply').value = key ? 'inline' : sidebar() ? 'sidebar' : 'web';
   $('autoPage').checked = sharing.autoPage;
   $('drafts').checked = sharing.drafts;
   $('key').placeholder = key ? 'Leave blank to keep current key' : 'sk-…';
@@ -663,12 +741,13 @@ $('apply').onclick = async () => {
     if ($('reply').value === 'inline') {
       if (!next) throw new Error('Enter an OpenAI API key.');
     }
-    if (next !== key && (history.length || partner || guide)) clear();
+    const useSidebar = next ? profile.sidebar !== false : $('reply').value === 'sidebar';
+    if ((next !== key || useSidebar !== sidebar()) && (history.length || partner || guide)) clear(true);
     sharing = {autoPage:$('autoPage').checked, drafts:$('drafts').checked};
     if (next) chosen = [];
     if (!sharing.autoPage && autoAttached) detach();
     fallback = false;
-    await command('saveOptions',sharing);
+    profile = await command('saveOptions',{...sharing,sidebar:useSidebar});
     await store.set({sharing});
     key = next;
     $('options').close();
@@ -687,13 +766,19 @@ function setPageTools(enabled) {
 
 async function take() {
   const job = await command('take');
-  if (!job || (await active()).id !== job.tabId) return;
+  if (!job) return;
+  const tab = await active();
+  if (tab.id !== job.tabId || tab.pendingUrl || tab.documentId !== job.documentId) {
+    status('The page changed. Select the text again.');
+    return;
+  }
+  if (inChat) { request?.abort(); await hideChat(); }
   if (partner === job.tabId && job.task === 'ask' && !job.selection) {
     question.focus();
     return;
   }
-  const sameTab = sourceTab === job.tabId;
-  sourceTab = job.tabId;
+  const sameTab = sameDocument(tab);
+  bindSource(tab);
   if (sameTab && !job.fromHome && job.task === 'ask' && !job.selection &&
       (busy || question.value || image || chosen.length || guide || editTarget)) {
     question.focus();
@@ -722,6 +807,8 @@ async function take() {
   render();
 }
 function applyProfile(next) {
+  if (profile.sidebar !== next.sidebar && partner) clear(true);
+  if (next.drafts === false && !key) request?.abort();
   profile = next;
   sharing = {autoPage:next.autoPage ?? sharing.autoPage, drafts:next.drafts ?? sharing.drafts};
   if (!sharing.autoPage && autoAttached) detach();
@@ -732,7 +819,7 @@ function applyProfile(next) {
   }
   if (next.inline === false) {
     if (key) { key = ''; clear(); }
-    $('reply').value = 'web';
+    if ($('reply').value === 'inline') $('reply').value = sidebar() ? 'sidebar' : 'web';
     $('key').value = '';
     options();
   }
@@ -745,7 +832,7 @@ function applyProfile(next) {
 }
 applyProfile(profile);
 window.addEventListener('focus',()=>browserOptions().then(applyProfile).catch(()=>{}));
-$('closePanel').onclick = () => host.close();
+$('closeChat').onclick = $('closePanel').onclick = () => { request?.abort(); host.close(); };
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) host.close();
 });
@@ -762,30 +849,42 @@ window.addEventListener('storage', event => {
 
 // Handles are scoped to the panel's browser window. A navigation, including
 // a reload at the same URL, invalidates the previous document's edit plan.
-let previous = null;
 async function refresh() {
   try {
     const tab = await host.active();
-    if (previous && tab.id !== previous.id && tab.id !== sourceTab &&
-        tab.id !== partner && !busy) {
-      clear();
-      sourceTab = tab.id;
+    if (!source || (tab.id !== sourceTab && tab.id !== partner && !busy)) {
+      if (source) clear(true);
+      bindSource(tab);
     }
-    if (previous && tab.id === sourceTab && previous.id === tab.id &&
-        (previous.documentId !== tab.documentId || previous.url !== tab.url)) clear();
-    previous = tab;
+    const original = tab.id === sourceTab ? tab : await host.tab(sourceTab).catch(()=>null);
+    if (!sameDocument(original)) {
+      clear(true);
+      bindSource(original || tab);
+      status('The page changed. Review the new page before adding an attachment.');
+    }
+    await take();
     if (partner) {
-      const paired = await host.tab(partner).catch(() => null);
+      const id = partner;
+      const paired = await host.tab(id).catch(() => null);
       const path = chatPath(paired, here);
-      if (!paired || (thread && path && path !== thread)) {
+      if (id !== partner) return;
+      if (!paired || (id !== -1 && thread && path && path !== thread)) {
+        if (id === -1) await hideChat(true);
         partner = thread = null;
         status('The linked chat changed. Start a new draft to continue.');
         render();
+      } else if (id === -1) {
+        thread = path;
+        $('popOut').hidden = !path || path === '/' || busy;
+        if (inChat && paired.unreachable) chatNotice('ChatGPT could not load. Check your connection and reload.');
+        else if (inChat && paired.outside) chatNotice('Sign in in a separate window, then choose Reload.');
+        else if (inChat && paired.visible && $('chatStatus').textContent === 'Loading ChatGPT…') {
+          chatNotice('Use Tools to attach a page or review an edit.');
+        }
       } else if (path && path !== '/') thread = path;
     }
-    await take();
     setPageTools(tab.id === sourceTab && /^https?:/.test(tab.url));
   } catch (error) { status(error.message); }
-  setTimeout(refresh, 350);
+  finally { setTimeout(refresh, 350); }
 }
 refresh();

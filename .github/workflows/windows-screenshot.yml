@@ -4,7 +4,6 @@ on:
   push:
     branches: [perplexity-search]
     paths:
-      - devutils/tests/windows_screenshot.mjs
       - devutils/tests/refresh_windows_webui.py
       - devutils/tests/Apply-Screenshot-Fix.cmd
       - .github/workflows/windows-screenshot.yml
@@ -22,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
           # Build 8 can use these resources with the original IPC contract.
-          ref: ${{ github.sha }}
+          ref: 0827b6abd62bc20064f6237ef94b2371787c2c4c
       - name: Get the verified portable build from the original Windows run
         env:
           GH_TOKEN: ${{ github.token }}

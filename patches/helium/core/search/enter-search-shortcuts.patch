@@ -417,30 +417,35 @@
  // hold only that URL, not the popup's matches.
 --- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
-@@ -2246,7 +2246,8 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
+@@ -2246,7 +2246,14 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
    const bool command = event.IsCommandDown();
    switch (event.key_code()) {
      case ui::VKEY_RETURN: {
 -      if (omnibox::kShowRhsAimHint.Get()) {
-+      const bool ctrl_search = control && !shift && !alt && !command;
++      const auto* settings = controller()->client()->GetPrefs();
++      const char* binding = control ? "helium.assistant.addressCtrlEnter"
++                            : shift ? "helium.assistant.addressShiftEnter"
++                                    : "helium.assistant.addressEnter";
++      const bool use_shortcut = !settings || !settings->FindPreference(binding) ||
++                                settings->GetBoolean(binding);
++      const bool ctrl_search = use_shortcut && control && !shift && !alt && !command;
 +      if (!ctrl_search && omnibox::kShowRhsAimHint.Get()) {
  #if BUILDFLAG(IS_MAC)
          const bool ai_mode_modifier = command;
  #else
-@@ -2262,19 +2263,42 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
+@@ -2262,19 +2269,41 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
        ui::mojom::WindowOpenDisposition disposition =
            searchbox::ComputeOpenDispositionFromModifiersAndLogToUma(
                shift, control, alt, command);
 -      if (controller()->IsPopupOpen() && !control) {
 +      using SearchShortcut = OmniboxEditModel::SearchShortcut;
 +      SearchShortcut shortcut = SearchShortcut::kNone;
-+      if (ctrl_search || (!control && !alt && !command)) {
++      if (use_shortcut && (ctrl_search || (!control && !alt && !command))) {
 +        const char* pref = ctrl_search ? "helium.assistant.ctrlEnter"
 +                            : shift ? "helium.assistant.shiftEnter"
 +                                    : "helium.assistant.enter";
 +        shortcut = ctrl_search ? SearchShortcut::kChatGPT
 +                     : shift ? SearchShortcut::kGoogle : SearchShortcut::kPerplexity;
-+        const auto* settings = controller()->client()->GetPrefs();
 +        if (settings && settings->FindPreference(pref)) {
 +          const auto& engine = settings->GetString(pref);
 +          if (engine == "perplexity") {
@@ -475,7 +480,7 @@
          //    behavior handled by `AcceptInput`. Instead of opening the selected
          //    suggestion in the popup, the user is accepting their current
          //    verbatim input, but with "www." prepended and ".com" appended (if
-@@ -2286,7 +2310,8 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
+@@ -2286,7 +2315,8 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
                  : OmniboxPopupSelection::LineState::kNormal;
          controller()->edit_model()->OpenSelection(
              OmniboxPopupSelection(OmniboxPopupSelection::kNoMatch, line_state),

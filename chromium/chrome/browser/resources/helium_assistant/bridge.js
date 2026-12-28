@@ -8,24 +8,41 @@ export function chatPath(tab, windowId) {
     !url.search && !url.hash ? url.pathname : null;
 }
 
-export async function transfer(host, target, windowId, text, image, valid) {
-  // A newly created tab can still contain about:blank. Retry only before
-  // injection, never after any possible insertion.
-  for (let i = 0; i < 60 && valid(); i++) {
-    const tab = await host.tab(target);
-    if (!valid() || !tab.active || tab.windowId !== windowId) return 'away';
-    const path = chatPath(tab, windowId);
-    if (path && tab.status !== 'loading') {
-      const token = crypto.randomUUID();
-      let frame = await host.page(tab, 'startDraft', [token, path, text, image]);
-      for (let count = 0; frame?.result === 'pending' && count < 90 && valid(); count++) {
-        await new Promise(resolve => setTimeout(resolve, 120));
-        frame = await host.page(tab, 'draftStatus', [token]);
+// The browser validates the destination and source document on each call.
+// Never retry a write after an ambiguous result. Only poll the same token.
+export async function transfer(host, target, windowId, text, image, valid, source, signal) {
+  const token = crypto.randomUUID();
+  const deadline = AbortSignal.timeout(25000);
+  const stop = signal ? AbortSignal.any([signal,deadline]) : deadline;
+  let destination, done = false;
+  const abort = () => { if (destination) host.page(destination,'cancelDraft',[token]).catch(()=>{}); };
+  const stopped = new Promise(resolve => stop.addEventListener('abort',()=>resolve(null),{once:true}));
+  const until = promise => Promise.race([promise,stopped]);
+  const pause = () => until(new Promise(resolve=>setTimeout(resolve,160)));
+  try {
+    while (valid() && !stop.aborted) {
+      const tab = await until(host.tab(target));
+      if (!valid() || stop.aborted) break;
+      if (!tab?.active || tab.windowId !== windowId) return 'away';
+      if (tab.unreachable || tab.outside) return 'unavailable';
+      const path = chatPath(tab, windowId);
+      if (path && (!tab.embedded || tab.visible)) {
+        destination = tab;
+        let frame = await until(host.page(tab,'startDraft',[token,path,text,image],source));
+        while (frame?.result === 'pending' && valid() && !stop.aborted) {
+          await pause();
+          if (!valid() || stop.aborted) break;
+          frame = await until(host.page(tab,'draftStatus',[token],source));
+        }
+        if (!valid() || stop.aborted) break;
+        done = !!frame?.result;
+        return frame?.result || 'unavailable';
       }
-      return frame?.result || 'unavailable';
+      if (!tab.pendingUrl && tab.status !== 'loading' && tab.url !== 'about:blank') return 'unavailable';
+      await pause();
     }
-    if (tab.status !== 'loading' && !tab.pendingUrl && tab.url !== 'about:blank') return 'unavailable';
-    await new Promise(resolve => setTimeout(resolve, 160));
+    return deadline.aborted ? 'timeout' : 'away';
+  } finally {
+    if (!done) abort();
   }
-  return 'unavailable';
 }

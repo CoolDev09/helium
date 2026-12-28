@@ -20,8 +20,9 @@ export async function runShot(host, shot, id, query, job, post) {
   const question = query.trim() || (id === 'google' ? '' : 'Explain this screenshot clearly and concisely.');
   if (!Object.hasOwn(providers,id)) throw new Error('Choose a screenshot service.');
   if (job.cancelled) return;
+  const deadline = Date.now() + (job.timeout || 90000);
   const source = await host.tab(shot.id);
-  if (source.incognito || !source.active || source.windowId !== shot.windowId) {
+  if (source.incognito || !source.active || source.windowId !== shot.windowId || source.documentId !== shot.documentId) {
     throw new Error('Return to the captured page to ask.');
   }
   if (job.cancelled) return;
@@ -29,6 +30,7 @@ export async function runShot(host, shot, id, query, job, post) {
   const target = await host.open(service.url,{provider:id});
   job.tabId = target.id;
   const token = crypto.randomUUID();
+  let lens = null;
   let phase = 'ready', started = Date.now(), previous = '', stable = 0;
   let attempts = 0, draftSince = 0, waiting = false;
   post({status:'Checking '+service.name+' for upload access…'});
@@ -40,7 +42,7 @@ export async function runShot(host, shot, id, query, job, post) {
       job.viewed = true;
       throw new Error('The provider tab is in use. Continue there.');
     }
-    if (Date.now()-started > (phase === 'read' ? 120000 : phase === 'submit' ? 60000 : 30000)) {
+    if (Date.now() >= deadline || (phase !== 'read' && Date.now()-started > (phase === 'submit' ? 60000 : 30000))) {
       if (previous) { post({text:previous,done:true,status:'Partial reply. Check the provider tab.'}); return; }
       const issue = {
         ready:'The upload controls did not appear. Check the tab for sign-in or a prompt.',
@@ -63,19 +65,30 @@ export async function runShot(host, shot, id, query, job, post) {
     if (!service.origins.includes(new URL(tab.url).origin)) throw new Error('Sign in through the provider tab first.');
     const sendImage = phase === 'attach';
     const readOnly = phase === 'read';
-    const browserPhase = phase;
+    const documentId = tab.documentId;
+    const current = new URL(tab.url);
+    if (id === 'google' && phase === 'refine' && !lens) {
+      const key = ['vsrid','vsint','gsessionid'].find(k=>current.searchParams.get(k)?.trim());
+      if (key) lens = {key,value:current.searchParams.get(key)};
+    }
     let result;
     try {
       if (job.cancelled || job.viewed) return;
       const frame = await host.page(tab, 'providerStep',
-        [id,browserPhase,token,phase === 'ready' ? '' : question,sendImage ? shot.image : null]);
+        [id,phase,token,phase === 'ready' ? '' : question,sendImage ? shot.image : null]);
       result = frame?.result;
       if (!result) throw new Error('No script response.');
     } catch {
       // Lens can unload the document while its file-change or form handler runs.
       if (phase==='ready' && ++attempts < 5) result = {wait:true};
-      else if (id==='google' && sendImage) result = {next:question ? 'refine' : 'read'};
-      else if (id==='google' && phase==='refine') result = {next:'read'};
+      else if (id==='google' && (sendImage || phase==='refine')) {
+        const next = await host.tab(target.id);
+        if (!next.pendingUrl && next.documentId === documentId) {
+          throw new Error('Lens did not confirm the request. Check View tab before retrying.');
+        }
+        // The next step only inspects a new, verified Lens results page.
+        result = {next:sendImage && question ? 'refine' : 'read'};
+      }
       else if (readOnly && ++attempts < 4) result = {wait:true};
       else throw new Error('The provider page changed. Check its tab before trying again.');
     }
@@ -97,6 +110,9 @@ export async function runShot(host, shot, id, query, job, post) {
         refine:'Adding your question to Lens…', read:id==='google' ? 'Checking Lens results…' : 'Send requested. Waiting for a reply…'};
       post({status:label[phase]});
     } else if (result.text) {
+      if (id === 'google' && question && (!lens || current.searchParams.get(lens.key) !== lens.value)) {
+        throw new Error('The Lens image session changed. Check View tab to confirm the results.');
+      }
       const changed = previous !== result.text;
       if (changed || result.streaming) stable = Date.now();
       if (changed) {

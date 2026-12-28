@@ -14,8 +14,9 @@ export const host = {
   tab: id => request('tab', {id}),
   activate: id => request('activate', {id}),
   open: (url, options = {}) => request('open', {url, ...options}),
-  async page({id, documentId}, action, args = []) {
-    const result = await request('page', {id, documentId, action, args});
+  async page({id, documentId}, action, args = [], source = null) {
+    const result = await request('page', {id, documentId, action, args,
+      ...(source ? {sourceId:source.id, sourceDocument:source.documentId, sourceUrl:source.url} : {})});
     return {documentId, result};
   },
   close: () => request('close')

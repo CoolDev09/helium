@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 const menu = process.env.HE_MENU;
+const sidebar = process.env.HE_TEST_SIDEBAR === 'true';
 if (menu) assert.ok(['ask','summary'].includes(menu));
 const exe=resolve(process.env.HE_BIN);
 const profile=fs.mkdtempSync(join(tmpdir(),'helium-fixture-'));
@@ -76,10 +77,10 @@ async function handle(e){
          'field.oninput=()=>promptText=field.value??field.innerText;'+
          'file.onchange=()=>{uploads++;const x=document.createElement("button");x.type="button";x.setAttribute("aria-label","Remove screenshot.png");x.textContent="Remove";form.append(x);'+
          'x.setAttribute("aria-busy","true");setTimeout(()=>{x.removeAttribute("aria-busy");ready=true},1200)};'+
-         'form.onsubmit=async e=>{e.preventDefault();sends++;const pic=await createImageBitmap(file.files[0]); const el=document.createElement("div"); el.className="prose"; el.setAttribute("data-message-author-role","assistant");'+
+         'form.onsubmit=async e=>{e.preventDefault();sends++;if(!file.files.length){const reply=document.createElement("article");reply.setAttribute("data-message-author-role","assistant");reply.textContent="Sidebar reply "+promptText+" "+sends;form.after(reply);return}const pic=await createImageBitmap(file.files[0]); const el=document.createElement("div"); el.className="prose"; el.setAttribute("data-message-author-role","assistant");'+
          'el.textContent=ready&&uploads===1&&sends===1?"Reply "+promptText+" "+pic.width+"x"+pic.height:"Unexpected send";document.querySelector("main").append(el)};</script>';
      } else if(u.hostname==='www.google.com'){
-       body=u.pathname==='/'?'<input type=file accept="image/*" name=encoded_image onchange="createImageBitmap(this.files[0]).then(p=>{if(p.width===200&&p.height===120)location.href=\'/search?photo=1\'})">':'<form action="/search"><input name="q" placeholder="Add to your search"></form><main id="rso"><div class="VwiC3b">Matching image description for '+u.searchParams.get('q')+'</div></main>';
+       body=u.pathname==='/'?'<input type=file accept="image/*" name=encoded_image onchange="createImageBitmap(this.files[0]).then(p=>{if(p.width===200&&p.height===120)location.href=\'/search?vsrid=mock-image\'})">':'<form action="/search"><input type="hidden" name="vsrid" value="mock-image"><input name="q" placeholder="Add to your search"></form><main id="rso"><div class="VwiC3b">Matching image description for '+u.searchParams.get('q')+'</div></main>';
      }
    }
    if(body)await c('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,body:Buffer.from(body).toString('base64'),responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}]},s);
@@ -189,7 +190,7 @@ async function run() {
      }
    })(document)`;
    await waitFor(s,deep+`?.querySelector('#assistant-enter')?.getSelectedValue?.()==='perplexity'`,180);
-   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),29);
+   assert.equal(await read(s,deep+`.querySelectorAll('[pref-key^="helium.assistant."]').length`),sidebar ? 39 : 29);
    for(const [id,value] of [['enter','duckduckgo'],['shiftEnter','chatgpt'],['ctrlEnter','google'],['selectionTarget','background'],['shotTimeout','180']]){
      await read(s,`(()=>{const choice=${deep}.querySelector('#assistant-${id}').shadowRoot.querySelector('select');
        choice.value='${value}';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -212,6 +213,30 @@ async function run() {
    for (const [task,expected] of [['write','Help me write'],['study','Quiz me'],['research','Research'],['image','rainbow']]) {
      await read(s,`document.querySelector('[data-task="${task}"]').click()`);
      await waitFor(assistant,`document.querySelector('#question')?.value.startsWith('${expected}')`);
+   }
+   if (sidebar) {
+     await read(assistant,`document.getElementById('settings').click()`);
+     await waitFor(assistant,`document.getElementById('reply').value==='sidebar' && document.getElementById('account').innerText==='Sign in with ChatGPT'`);
+     await read(assistant,`document.getElementById('account').click()`);
+     const login = await tab(t=>t.url==='https://chatgpt.com/auth/login');
+     const auth = await c('Target.getTargetInfo',{},login);
+     await c('Target.closeTarget',{targetId:auth.targetInfo.targetId});
+     await delay(550);
+     await read(assistant,`document.getElementById('question').value='rainbow';document.getElementById('ask').requestSubmit()`);
+     const chat = await tab(t=>t.url==='https://chatgpt.com/');
+     await waitFor(assistant,`!document.getElementById('chatBar').hidden && document.getElementById('stopDraft').hidden`,300);
+     console.log('Sidebar state',await read(assistant,`document.getElementById('chatStatus').textContent`));
+     await waitFor(chat,`document.querySelector('textarea')?.value==='rainbow' && !document.hidden`);
+     assert.ok(await read(chat,`innerWidth>=300 && innerWidth<=520 && !document.querySelector('article')`));
+     await read(chat,`document.querySelector('[type=submit]').click()`);
+     await waitFor(chat,`document.querySelector('article')?.innerText==='Sidebar reply rainbow 1'`);
+     await read(assistant,`document.getElementById('tools').click()`);
+     await waitFor(assistant,`document.getElementById('chatBar').hidden`);
+     await read(assistant,`document.getElementById('resume').click()`);
+     await waitFor(chat,`!document.hidden && document.querySelector('article')?.innerText==='Sidebar reply rainbow 1'`);
+     await read(assistant,`document.getElementById('tools').click()`);
+     await waitFor(assistant,`document.getElementById('chatBar').hidden`);
+     console.log('PASS sign-in launch, reviewed draft, visible response and same sidebar thread');
    }
    await read(assistant,`document.querySelector('#closePanel').click()`);
    await delay(600);

@@ -50,8 +50,8 @@ await context.route('**/*',async route=>{
   else if (url.hostname === 'test.invalid') body='<!doctype html><main><h1>Page to capture</h1><p>Sample</p></main>';
   else if (['chatgpt.com','www.perplexity.ai'].includes(url.hostname)) body=mockChat(url.hostname==='chatgpt.com');
   else if (url.hostname === 'www.google.com') {
-    if (url.pathname === '/') body='<input type=file accept="image/*" name=encoded_image onchange="location.href=\'/search?photo=1\'">';
-    else body='<form action="/search"><input name="q" placeholder="Add to your search"></form>'+
+    if (url.pathname === '/') body='<input type=file accept="image/*" name=encoded_image onchange="location.href=\'/search?vsrid=mock-image\'">';
+    else body='<form action="/search"><input type="hidden" name="vsrid" value="mock-image"><input name="q" placeholder="Add to your search"></form>'+
       '<main id="rso"><div class="VwiC3b">Matching image description for '+url.searchParams.get('q')+'</div></main>';
   }
   if (!body) return route.abort();
@@ -73,7 +73,7 @@ await page.exposeFunction('fixtureRequest',async (message,op,data) => {
   switch(op) {
     case 'options': return {enter:'bing',shiftEnter:'duckduckgo',ctrlEnter:'google',altS:'capture',provider:'perplexity'};
     case 'home':
-      job={tabId:1,task:data.task,selection:data.text,fromHome:true};
+      job={tabId:1,documentId:active.documentId,task:data.task,selection:data.text,fromHome:true};
       return true;
     case 'take': {
       const result=job;
@@ -140,7 +140,7 @@ try {
   await page.goto(base+'panel.html');
   await page.waitForFunction(()=>document.querySelector('#question').value.endsWith('mechanics'));
   console.log('PASS new tab to assistant, with extensions disabled');
-  job={tabId:1,task:'ask',selection:'rainbow',fromHome:false};
+  job={tabId:1,documentId:active.documentId,task:'ask',selection:'rainbow',fromHome:false};
   await page.waitForFunction(()=>document.querySelector('#excerpt').value==='rainbow');
   await page.locator('#guide').click();
   await page.locator('#plan').click();
@@ -194,6 +194,12 @@ try {
     assert.equal(await frame.locator('#crop').evaluate(img=>img.naturalWidth),200);
     assert.deepEqual(chats,[]);
   }
+  await frame.locator('[data-provider=google]').click();
+  assert.equal(await frame.locator('#result').isVisible(),false);
+  assert.match(await frame.locator('#sendShot').getAttribute('aria-label'),/Google Lens/);
+  await frame.locator('[data-provider=chatgpt]').click();
+  assert.equal(await frame.locator('#copyCrop').isVisible(),true);
+  assert.match(await frame.locator('#progress').innerText(),/Cancelled/);
   failure='';
   console.log('PASS login, malformed image request and cancel keep the crop and question');
   for(const id of ['chatgpt','perplexity','google']){
