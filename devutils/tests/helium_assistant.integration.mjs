@@ -66,7 +66,8 @@ context.on('weberror',e=>console.log(e.error().message));
 context.on('requestfailed',r=>console.log('Fixture request failed',r.url().split('?')[0].slice(0,120),r.failure()?.errorText));
 
 const active={id:1,windowId:1,documentId:'source',url:'https://test.invalid/',active:true};
-let target, job, closed=false;
+let target, job, closed=false, guideCode;
+const approved=[];
 await page.exposeFunction('fixtureRequest',async (message,op,data) => {
   assert.equal(message,'helium');
   switch(op) {
@@ -104,9 +105,23 @@ await page.exposeFunction('fixtureRequest',async (message,op,data) => {
       await page.bringToFront();
       await target.goto(data.url);
       return {id:2};
+    case 'activate':
+      assert.equal(data.id,active.id);
+      return true;
     case 'tab':
       return data.id===1 ? active : {id:2,documentId:'fixture',windowId:1,active:false,url:target.url()};
     case 'page':
+      if (data.id===active.id) {
+        assert.equal(data.documentId,active.documentId);
+        if (data.action==='listControls') {
+          guideCode=data.args[0].slice(0,8);
+          return [{id:1,action:'fill',label:'Search'},{id:2,action:'expand',label:'Details'}];
+        }
+        assert.equal(data.action,'runControl');
+        assert.equal(data.args[0].slice(0,8),guideCode);
+        approved.push(data.args[1]);
+        return true;
+      }
       assert.equal(data.action,'providerStep');
       assert.equal(data.id,2);
       return target.evaluate('(() => {\n'+actions+'\nreturn providerStep(...'+JSON.stringify(data.args)+');})()');
@@ -125,6 +140,24 @@ try {
   await page.goto(base+'panel.html');
   await page.waitForFunction(()=>document.querySelector('#question').value.endsWith('mechanics'));
   console.log('PASS new tab to assistant, with extensions disabled');
+  job={tabId:1,task:'ask',selection:'rainbow',fromHome:false};
+  await page.waitForFunction(()=>document.querySelector('#excerpt').value==='rainbow');
+  await page.locator('#guide').click();
+  await page.locator('#plan').click();
+  const steps=[{action:'fill',id:1,text:'rainbow'},{action:'expand',id:2}];
+  await page.locator('#json').fill(JSON.stringify({page:'expired',steps}));
+  await page.locator('#loadPlan').click();
+  assert.match(await page.locator('#stepError').innerText(),/No steps have run/);
+  await page.locator('#json').fill(JSON.stringify({page:guideCode,steps}));
+  await page.locator('#loadPlan').click();
+  await page.locator('#run').evaluate(el=>el.click());
+  assert.deepEqual(approved,[]);
+  await page.locator('#run').click();
+  await page.waitForFunction(()=>document.querySelector('#number').innerText==='Step 2 of 2');
+  await page.locator('#cancelPlan').click();
+  assert.deepEqual(approved,[steps[0]]);
+  assert.equal(await page.locator('#guideBar').isVisible(),false);
+  console.log('PASS guide rejects stale plans and scripted approvals, runs just the approved step, and cancels');
   await page.goto(base+'snip.html');
   await page.locator('dialog[open]').waitFor();
   await page.keyboard.press('Escape');

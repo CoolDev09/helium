@@ -459,3 +459,74 @@ test('surface provider failures before sending or testing for a changed draft', 
   globalThis.document.title = 'Error 400 (Bad Request)';
   assert.match(providerStep('google','read','unique','rainbow',null).error,/400/);
 });
+
+function shotFixture(t, provider, respond) {
+  let time = 1000;
+  t.mock.method(Date, 'now', () => time);
+  t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+    time += ms;
+    queueMicrotask(callback);
+  });
+  const source = {id:1,windowId:5,active:true,image:'data:image/png;base64,AA=='};
+  const target = {id:2,windowId:5,active:false,documentId:'initial',url:providers[provider].url};
+  const calls = [], updates = [], job = {};
+  const host = {
+    open: async () => target,
+    tab: async id => id===source.id ? source : target,
+    async page(tab, action, [id, phase, token, question, image]) {
+      assert.equal(action,'providerStep');
+      assert.equal(id,provider);
+      calls.push({phase,token,question,image});
+      return {result:respond(phase,job,target)};
+    }
+  };
+  const run = () => runShot(host,source,provider,'rainbow',job,msg=>updates.push(msg));
+  return {run,calls,updates};
+}
+
+test('a stalled upload reports a timeout without attaching twice or pressing Send', async t => {
+  const {run,calls,updates} = shotFixture(t,'chatgpt',phase =>
+    phase==='ready' ? {next:'attach'} : phase==='attach' ? {next:'submit'} : {wait:true});
+  await assert.rejects(run(),/image upload.*not ready.*not sent/);
+  assert.equal(calls.filter(c=>c.image).length,1);
+  assert.ok(calls.every(c=>c.phase!=='read'));
+  assert.ok(!updates.some(m=>m.done));
+});
+
+test('a draft left behind by Send is never treated as an answer or submitted again', async t => {
+  const {run,calls,updates} = shotFixture(t,'perplexity',phase =>
+    phase==='read' ? {draft:true} : {next:({ready:'attach',attach:'submit',submit:'read'})[phase]});
+  await assert.rejects(run(),/sending was not confirmed/);
+  assert.equal(calls.filter(c=>c.phase==='submit').length,1);
+  assert.equal(calls.filter(c=>c.image).length,1);
+  assert.equal(new Set(calls.map(c=>c.token)).size,1);
+  assert.ok(updates.some(m=>m.status.includes('Draft is still in Perplexity')));
+  assert.ok(!updates.some(m=>m.done||m.text));
+});
+
+test('cancellation during a pending upload prevents a late callback from sending', async t => {
+  const {run,calls,updates} = shotFixture(t,'chatgpt',(phase,job) => {
+    if (phase==='ready') return {next:'attach'};
+    job.cancelled = true;
+    return {next:'submit'};
+  });
+  await run();
+  assert.deepEqual(calls.map(c=>c.phase),['ready','attach']);
+  assert.ok(!updates.some(m=>m.done||m.status.includes('Send requested')));
+});
+
+test('a delayed Lens rejection after an upload surfaces once and never resends the crop', async t => {
+  const {run,calls,updates} = shotFixture(t,'google',(phase,job,target) => {
+    if (phase==='ready') return {next:'attach'};
+    if (phase==='attach') {
+      target.url='https://lens.google.com/upload';
+      target.documentId='rejection';
+      throw Error('Upload navigated');
+    }
+    return {error:'Google rejected the image search (400).'};
+  });
+  await assert.rejects(run(),/400/);
+  assert.equal(calls.filter(c=>c.image).length,1);
+  assert.equal(calls.at(-1).phase,'refine');
+  assert.ok(!updates.some(m=>m.done||m.text));
+});
