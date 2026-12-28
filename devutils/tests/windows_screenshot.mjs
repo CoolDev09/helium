@@ -70,7 +70,7 @@ async function handle(e){
          'form.onsubmit=async e=>{e.preventDefault();sends++;const pic=await createImageBitmap(file.files[0]); const el=document.createElement("div"); el.className="prose"; el.setAttribute("data-message-author-role","assistant");'+
          'el.textContent=ready&&uploads===1&&sends===1?"Reply "+promptText+" "+pic.width+"x"+pic.height:"Unexpected send";document.querySelector("main").append(el)};</script>';
      } else if(u.hostname==='www.google.com'){
-       body=u.pathname==='/'?'<input type=file accept="image/*" name=encoded_image onchange="location.href=\'/search?photo=1\'">':'<form action="/search"><input name="q" placeholder="Add to your search"></form><main id="rso"><div class="VwiC3b">Matching image description for '+u.searchParams.get('q')+'</div></main>';
+       body=u.pathname==='/'?'<input type=file accept="image/*" name=encoded_image onchange="createImageBitmap(this.files[0]).then(p=>{if(p.width===200&&p.height===120)location.href=\'/search?photo=1\'})">':'<form action="/search"><input name="q" placeholder="Add to your search"></form><main id="rso"><div class="VwiC3b">Matching image description for '+u.searchParams.get('q')+'</div></main>';
      }
    }
    if(body)await c('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,body:Buffer.from(body).toString('base64'),responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}]},s);

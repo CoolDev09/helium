@@ -142,7 +142,8 @@ try {
     await question.fill('test-'+id);
     await frame.locator('#sendShot').click();
     const answer=frame.locator('#answer');
-    await frame.waitForFunction(()=>!document.querySelector('#answer').hidden || !document.querySelector('#view').hidden);
+    // The tab link is available during handoff. Only the end of the job unblocks editing.
+    await frame.waitForFunction(()=>!document.querySelector('#queryShot').readOnly);
     if(!await answer.isVisible())throw new Error(await frame.locator('#progress').innerText());
     await frame.locator('#view').waitFor();
     assert.equal(await answer.innerText(),id==='google'?'Matching image description for test-google':'Reply test-'+id+' 200x120');

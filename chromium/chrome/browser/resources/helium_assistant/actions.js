@@ -249,7 +249,7 @@ export function providerStep(id, phase, token, question, image) {
   const contents = el => 'value' in el ? el.value : el.innerText;
   const disabled = el => !el || el.disabled || el.getAttribute('aria-disabled') === 'true';
   const text = el => (el?.innerText || '').trim().slice(0,12000);
-  const responseSelector = chat ? '[data-message-author-role="assistant"]' :
+  const responseSelector = chat ? '[data-message-author-role="assistant"],[data-turn="assistant"]' :
     'main [data-testid="answer"], [data-testid="answer-text"], main .prose, .prose.text-pretty, .prose.dark\\:prose-invert';
   const already = globalThis.heliumScreenshot;
   const inputFiles = input => {
@@ -268,7 +268,7 @@ export function providerStep(id, phase, token, question, image) {
     '[aria-label*="remove file" i]', '[aria-label*="remove attachment" i]',
     '[aria-label*="remove image" i]', '[aria-label*="remove photo" i]',
     '[aria-label*="remove screenshot.png" i]', '[aria-label*="delete file" i]',
-    'img[src^="blob:"]','img[alt="screenshot.png"]','[title="screenshot.png"]'
+    'img[src^="blob:"]','img[alt="Uploaded image" i]','img[alt="screenshot.png"]','[title="screenshot.png"]'
   ].join(',');
   const editor = () => find(chat ? '#prompt-textarea, #mobile-composer-prompt, textarea[aria-label="Chat with ChatGPT" i], textarea[placeholder="Ask ChatGPT" i], [contenteditable=true][aria-label="Chat with ChatGPT" i]' :
     '#ask-input,[data-lexical-editor=true][contenteditable=true],textarea[placeholder*="ask" i],[contenteditable=true][role=textbox]');

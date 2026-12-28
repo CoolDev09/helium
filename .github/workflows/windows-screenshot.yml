@@ -36,6 +36,7 @@ jobs:
         shell: pwsh
         run: |
           $pak = Join-Path (Split-Path $env:HE_BIN) 'resources.pak'
+          Copy-Item -LiteralPath $pak -Destination "$env:RUNNER_TEMP/build8.pak"
           python devutils/tests/refresh_windows_webui.py $pak
           if ($LASTEXITCODE) { throw 'WebUI packaging failed.' }
           $fix = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/screenshot-fix"
@@ -45,6 +46,24 @@ jobs:
           [IO.File]::WriteAllText("$fix/Apply-Screenshot-Fix.cmd", ($apply -replace "\r?\n","`r`n"), [Text.Encoding]::ASCII)
           "Browser source 1b403bc7ee1365e55f4900dbd3c189d54cb05652 with screenshot resources from $env:GITHUB_SHA" > "$fix/BUILD.txt"
           "$digest  resources.pak" > "$fix/SHA256SUMS.txt"
+      - name: Verify updater and backup in a temporary copy
+        shell: pwsh
+        run: |
+          $fix = "$env:RUNNER_TEMP/screenshot-fix"
+          $testRoot = "$env:RUNNER_TEMP/update-test"
+          $version = New-Item -ItemType Directory -Force "$testRoot/imput/Helium/Application/0.23.4.1"
+          $pak = Join-Path $version.FullName 'resources.pak'
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/build8.pak" -Destination $pak
+          Copy-Item -LiteralPath "$fix/resources.pak" -Destination $testRoot
+          $cmd = Get-Content -LiteralPath "$fix/Apply-Screenshot-Fix.cmd" -Raw
+          $test = $cmd.Replace("([Environment]::GetFolderPath('LocalApplicationData'))",'$env:HE_PATCH_DIR')
+          if ($test -eq $cmd -or $test.Contains('LocalApplicationData')) { throw 'Test path not isolated.' }
+          [IO.File]::WriteAllText("$testRoot/Apply.cmd", $test, [Text.Encoding]::ASCII)
+          & "$testRoot/Apply.cmd"
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $pak).Hash -ne (Get-FileHash "$fix/resources.pak").Hash -or
+            (Get-FileHash -LiteralPath "$pak.before-screenshot-fix").Hash -ne '22116558103ad45abd80c8f04ff7db05080396beb654150380bfbfdde7eefa3e') {
+            throw 'Update or backup verification failed.'
+          }
       - name: Exercise the native Windows screenshot view in an isolated browser
         run: node devutils/tests/windows_screenshot.mjs
       - name: Upload the validated update for the existing installation
